@@ -386,18 +386,18 @@ const BiltyPrint = () => {
         <div className="btc-header-row">
           <div className="btc-logo-box">
             {/* Accurate India Map Outline SVG + BTC */}
-            <svg viewBox="0 0 200 220" width="66" height="72" xmlns="http://www.w3.org/2000/svg" aria-label="BTC India Map Logo">
+            <svg viewBox="0 0 220 235" style={{ width: 'auto', height: '22.5mm' }} xmlns="http://www.w3.org/2000/svg" aria-label="BTC India Map Logo">
               <path
-                d="M 62,24 L 68,14 L 78,8 L 91,11 L 99,19 L 109,22 L 108,30 L 99,36 L 97,42 L 106,48 L 116,54 L 127,57 L 133,57 L 134,50 L 140,50 L 141,57 L 149,57 L 154,51 L 166,47 L 178,49 L 184,56 L 176,65 L 171,72 L 170,82 L 165,91 L 160,84 L 156,85 L 152,79 L 145,76 L 147,68 L 140,68 L 136,77 L 133,86 L 126,93 L 118,103 L 106,115 L 99,126 L 97,139 L 95,153 L 89,167 L 82,182 L 75,196 L 71,196 L 65,182 L 58,165 L 52,147 L 47,129 L 44,112 L 43,99 L 39,92 L 36,99 L 29,104 L 20,100 L 16,92 L 24,88 L 14,84 L 17,75 L 28,72 L 34,64 L 26,57 L 34,49 L 44,43 L 48,34 L 44,27 L 53,21 Z"
+                d="M 40,14 L 56,9 L 70,16 L 84,21 L 92,31 L 88,43 L 82,48 L 93,59 L 92,71 L 102,78 L 117,82 L 145,89 L 146,83 L 150,74 L 153,83 L 155,87 L 173,86 L 172,78 L 190,70 L 210,76 L 197,86 L 193,97 L 189,108 L 182,117 L 179,124 L 175,111 L 169,115 L 168,108 L 176,101 L 168,99 L 159,96 L 158,90 L 149,88 L 152,99 L 152,113 L 149,124 L 140,125 L 137,134 L 125,142 L 114,153 L 107,161 L 99,167 L 92,178 L 93,187 L 91,204 L 90,208 L 86,216 L 79,219 L 74,224 L 65,211 L 63,201 L 56,189 L 49,170 L 46,158 L 42,144 L 41,128 L 42,118 L 39,116 L 37,124 L 26,131 L 19,125 L 15,119 L 29,115 L 18,111 L 11,107 L 29,103 L 24,94 L 20,85 L 43,69 L 50,60 L 54,50 L 54,42 L 50,32 L 47,26 Z"
                 fill="none"
                 stroke="#c8232c"
-                strokeWidth="2.6"
+                strokeWidth="2.8"
                 strokeLinejoin="round"
                 strokeLinecap="round"
               />
               <text
-                x="80"
-                y="104"
+                x="86"
+                y="128"
                 textAnchor="middle"
                 fill="#c8232c"
                 fontFamily="Arial, Helvetica, sans-serif"
