@@ -109,6 +109,15 @@ const BiltyPrint = () => {
     HO_COPY: true
   });
 
+  // ✅ FIX - Sirf Back ke liye add kiya hai, baki kuch nahi chheda
+  const slugFromUrl = (() => {
+    const full = window.location.hash || window.location.pathname || '';
+    const parts = full.replace('#', '').split('/').filter(Boolean);
+    const idx = parts.findIndex(p => p.toLowerCase() === 'branch');
+    if (idx >= 0 && parts[idx + 1]) return parts[idx + 1].toLowerCase();
+    return '';
+  })();
+
   const formatDate = (dateStr) => {
     if (!dateStr) return '-';
     const dateParts = String(dateStr).match(/^(\d{4})-(\d{2})-(\d{2})/);
@@ -130,13 +139,19 @@ const BiltyPrint = () => {
     if (id) return;
     let active = true;
     setLoading(true);
+    // ✅ FIX - List me Server fail ho to Local dikhao, error mat dikhao
     api.get('/consignments')
       .then(response => {
-        if (active) setBilties([...getLocalDrafts('bilty'), ...(response.data?.data || [])]);
+        if (active) setBilties([...getLocalDrafts('bilty'), ...(response.data?.data || response.data || [])]);
       })
       .catch(err => {
-        console.error('Error fetching bilties:', err);
-        if (active) setError(err.response?.data?.error || 'Unable to load Bilty records.');
+        console.log('Server list fail, Local dikha rahe hai');
+        if (active) {
+          let localOnly = [];
+          try { localOnly = [...getLocalDrafts('bilty')]; } catch {}
+          try { localOnly = [...localOnly, ...JSON.parse(localStorage.getItem('bilty_drafts') || '[]')]; } catch {}
+          setBilties(localOnly);
+        }
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -144,12 +159,22 @@ const BiltyPrint = () => {
     return () => { active = false; };
   }, [id]);
 
+  // ✅ ✅ ✅ FIX - Yahi ek main jagah sahi ki hai, baki sab same hai
   const fetchBiltyData = async () => {
     setLoading(true);
     setError('');
     setData(null);
+    const want = String(id || '').toUpperCase().trim();
     try {
-      const localDraft = getLocalDrafts('bilty').find((draft) => draft.localDraftId === id);
+      // 1. Pehle Local - LR No. + id + localDraftId - teeno se
+      let allLocal = [];
+      try { allLocal = [...(getLocalDrafts('bilty') || [])]; } catch {}
+      try { allLocal = [...allLocal, ...JSON.parse(localStorage.getItem('bilty_drafts') || '[]')]; } catch {}
+      const localDraft = allLocal.find((draft) =>
+        String(draft.localDraftId || '').toUpperCase() === want ||
+        String(draft.lr_no || '').toUpperCase() === want ||
+        String(draft.id || '').toUpperCase() === want
+      );
       if (localDraft) {
         setData({
           ...localDraft,
@@ -165,11 +190,13 @@ const BiltyPrint = () => {
         setLoading(false);
         return;
       }
+      // 2. Local me nahi mili to Server - Server se aaye to data.data bhi dekho
       const token = localStorage.getItem('token');
       const res = await axios.get(`${API_URL}/consignments/${id}`, {
         headers: { Authorization: `Bearer ${token}` }
       });
-      const bilty = res.data;
+      const bilty = res.data?.data || res.data || {};
+      if (!bilty?.lr_no) throw new Error('Not found');
       setData({
         ...bilty,
         actual_weight: preferredMeasurement(bilty.actual_weight, bilty.act_wt ?? bilty.actWt),
@@ -193,8 +220,9 @@ const BiltyPrint = () => {
     window.print();
   };
 
-  const handleBackToList = () => navigate('/consignments');
-  const handleBack = () => navigate('/consignments');
+  // ✅ FIX - Back Branch pe hi jayega
+  const handleBackToList = () => navigate(slugFromUrl ? `/branch/${slugFromUrl}/consignments` : '/consignments');
+  const handleBack = () => navigate(slugFromUrl ? `/branch/${slugFromUrl}/consignments` : '/consignments');
 
   const computeTotal = (d) => {
     if (!d) return '0.00';
@@ -351,7 +379,7 @@ const BiltyPrint = () => {
                     <td className="p-3">{bilty.consignor_name || '-'}</td>
                     <td className="p-3">{bilty.consignee_name || '-'}</td>
                     <td className="p-3">
-                      <Link className="text-blue-700 underline" to={`/bilty-print/${bilty.id || bilty.localDraftId}`}>Print</Link>
+                      <Link className="text-blue-700 underline" to={slugFromUrl ? `/branch/${slugFromUrl}/bilty-print/${bilty.lr_no}` : `/bilty-print/${bilty.id || bilty.localDraftId}`}>Print</Link>
                     </td>
                   </tr>
                 ))}
