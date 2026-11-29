@@ -36,29 +36,27 @@ const setLastLR = (branchId, lrNo) => {
   localStorage.setItem('btc_last_lr', JSON.stringify(all));
 };
 
-// ===== Input bahar hai - isliye ab typing nahi rukegi =====
-const Field = ({ label, name, value, onChange, type = 'text', placeholder = '', readOnly = false, uppercase = false }) => (
+// ===== Input bahar hai - typing nahi rukegi =====
+const Field = ({ label, name, value, onChange, type = 'text', placeholder = '' }) => (
   <label className="flex flex-col gap-1 text-sm font-bold">
     <span>{label}</span>
-    <input type={type} name={name} value={value || ''} onChange={onChange} placeholder={placeholder} readOnly={readOnly}
-      style={{ textTransform: uppercase ? 'uppercase' : 'none' }}
-      className="border border-gray-300 p-2 rounded font-normal bg-white" />
+    <input type={type} name={name} value={value ?? ''} onChange={onChange} placeholder={placeholder}
+      className="border border-gray-300 p-2 rounded font-normal bg-white w-full" />
   </label>
 );
-const SelectField = ({ label, name, value, onChange, children, disabled = false }) => (
+const SelectField = ({ label, name, value, onChange, children }) => (
   <label className="flex flex-col gap-1 text-sm font-bold">
     <span>{label}</span>
-    <select name={name} value={value || ''} onChange={onChange} disabled={disabled} className="border border-gray-300 p-2 rounded font-normal bg-white">{children}</select>
+    <select name={name} value={value ?? ''} onChange={onChange} className="border border-gray-300 p-2 rounded font-normal bg-white w-full">{children}</select>
   </label>
 );
-// Address - bada box, apne aap badhega
 const AddressField = ({ label, name, value, onChange, placeholder = '' }) => {
   const ref = useRef(null);
   useEffect(() => { if (ref.current) { ref.current.style.height = 'auto'; ref.current.style.height = Math.max(56, ref.current.scrollHeight) + 'px'; } }, [value]);
   return (
     <label className="flex flex-col gap-1 text-sm font-bold">
       <span>{label}</span>
-      <textarea ref={ref} name={name} value={value || ''} onChange={onChange} placeholder={placeholder} rows={2}
+      <textarea ref={ref} name={name} value={value ?? ''} onChange={onChange} placeholder={placeholder} rows={2}
         className="border border-gray-300 p-2 rounded font-normal bg-white resize-none overflow-hidden min-h-[56px] w-full" />
     </label>
   );
@@ -79,6 +77,7 @@ const emptyForm = {
   collection_charges: '', door_dly_charges: '', pass_cc_charges: '', enroute_charges: '', statistical_charges: '', misc_charges: '',
   grand_total: '', declared_value: '', basis_of_booking: 'TO_PAY', billed_at: '', gst_through: 'CONSIGNOR',
   includeMR: false, mr_party_name: '', mr_amount: '', mr_payment_mode: 'Cash', mr_remarks: '',
+  rv_no: '', rv_dt: '', rv_am: '',
 };
 
 const BiltyEntry = () => {
@@ -86,7 +85,6 @@ const BiltyEntry = () => {
   const navigate = useNavigate();
   const isEdit = id && id !== 'new';
 
-  // Login wali branch - branch wale ko sirf apni branch dikhegi
   const loggedUser = (() => { try { return JSON.parse(localStorage.getItem('user') || '{}'); } catch { return {}; } })();
   const userBranch = loggedUser.branch_id || loggedUser.branch || 'ADMIN';
   const isAdmin = !userBranch || userBranch === 'ADMIN' || loggedUser.role === 'admin';
@@ -98,25 +96,56 @@ const BiltyEntry = () => {
   const [parties, setParties] = useState(getParties());
   const [showConsignorList, setShowConsignorList] = useState(false);
   const [showConsigneeList, setShowConsigneeList] = useState(false);
+  const [loadingEdit, setLoadingEdit] = useState(isEdit);
 
+  // ===== EDIT LOAD - SAB KUCH EDIT HOGA =====
   useEffect(() => {
-    if (isEdit) { api.get(`/consignments/${id}`).then(r => { const d = r.data?.data || r.data || {}; setForm(p => ({ ...p, ...d })); }).catch(() => {}); return; }
-    setForm(p => ({ ...p, lr_no: getNextLR(p.branch_id) }));
+    if (!isEdit) { setForm(p => ({ ...p, lr_no: getNextLR(p.branch_id) })); return; }
+    setLoadingEdit(true);
+    api.get(`/consignments/${id}`).then(r => {
+      const d = r.data?.data || r.data || {};
+      // Branch Lock - sirf apni branch ki edit kar sakta hai, Admin sabki
+      if (!isAdmin && d.branch_id && d.branch_id !== userBranch) {
+        setError('Ye Bilty aapki Branch ki nahi hai, aap isko Edit nahi kar sakte.');
+        setTimeout(() => navigate('/consignments'), 1500);
+        return;
+      }
+      // MR ka purana data bhi wapas lao
+      const mr = d.mrData || d.mr_data || {};
+      setForm(p => ({
+        ...emptyForm, ...d,
+        branch_id: d.branch_id || p.branch_id,
+        includeMR: d.includeMR || !!mr.party_name || !!d.mr_party_name,
+        mr_party_name: d.mr_party_name || mr.party_name || '',
+        mr_amount: d.mr_amount || mr.amount || '',
+        mr_payment_mode: d.mr_payment_mode || mr.payment_mode || 'Cash',
+        mr_remarks: d.mr_remarks || mr.remarks || '',
+        // purane naam wale field bhi
+        method_of_packing: d.method_of_packing || d.package_type || '',
+        description: d.description || d.material_desc || '',
+        actual_weight: d.actual_weight || d.act_wt || '',
+        charged_weight: d.charged_weight || d.chg_wt || '',
+        rate: d.rate || d.freight_rate || '',
+        total_cft: d.total_cft || d.total_cft_cmt || d.cft_cmt || '',
+        aoc_amount: d.aoc_amount || d.aoc_percent || '',
+        material_mgmt_ch: d.material_mgmt_ch || d.material_charges || '',
+        pass_cc_charges: d.pass_cc_charges || d.with_pass_charges || '',
+      }));
+    }).catch(() => setError('Bilty load nahi hui, dobara try karo')).finally(() => setLoadingEdit(false));
     // eslint-disable-next-line
   }, [id]);
 
-  // Branch badle to LR apne aap badle - bina typing roke
   const handleBranchChange = (e) => {
     const bid = e.target.value;
-    setForm(p => ({ ...p, branch_id: bid, lr_no: getNextLR(bid) }));
+    // New me Branch badle to LR apne aap, Edit me jo LR hai wahi rahega, chahe to haath se badal sakte ho
+    if (!isEdit) setForm(p => ({ ...p, branch_id: bid, lr_no: getNextLR(bid) }));
+    else setForm(p => ({ ...p, branch_id: bid }));
   };
 
   const handleChange = (e) => {
     const { name, value, type, checked } = e.target;
     let v = value;
-    // CAPITAL - Naam aur GST hamesha capital
     if (['consignor_name', 'consignee_name', 'consignor_gst', 'consignee_gst', 'from_name', 'to_name', 'lorry_no', 'method_of_packing', 'mr_party_name'].includes(name)) v = value.toUpperCase();
-    if (name === 'consignor_name' || name === 'consignee_name') v = value.toUpperCase();
     setForm(p => ({ ...p, [name]: type === 'checkbox' ? checked : v }));
   };
 
@@ -139,7 +168,7 @@ const BiltyEntry = () => {
 
   const handleSubmit = async (e, goPrint = false) => {
     e.preventDefault();
-    if (!form.lr_no) return setError('LR No. nahi aaya');
+    if (!form.lr_no) return setError('LR No. bharo');
     if (!form.consignor_name) return setError('Consignor Name bharo');
     if (!form.consignee_name) return setError('Consignee Name bharo');
     setSaving(true); setError(''); setMsg('');
@@ -148,20 +177,29 @@ const BiltyEntry = () => {
       const c2 = savePartyIfNew({ name: form.consignee_name, address: form.consignee_address, gst: form.consignee_gst });
       setParties(getParties());
       const finalForm = {
-        ...form, consignor_code: form.consignor_code || c1?.code || '', consignee_code: form.consignee_code || c2?.code || '',
-        grand_total: total, includeMR: form.includeMR, mrData: form.includeMR ? { party_name: form.mr_party_name, amount: form.mr_amount, payment_mode: form.mr_payment_mode, remarks: form.mr_remarks } : null,
+        ...form,
+        consignor_code: form.consignor_code || c1?.code || '', consignee_code: form.consignee_code || c2?.code || '',
+        grand_total: total,
+        package_type: form.method_of_packing, material_desc: form.description,
+        act_wt: form.actual_weight, chg_wt: form.charged_weight, freight_rate: form.rate,
+        total_cft_cmt: form.total_cft, aoc_percent: form.aoc_amount, material_charges: form.material_mgmt_ch,
+        with_pass_charges: form.pass_cc_charges, lorry_no: form.lorry_no,
+        mrData: form.includeMR ? { party_name: form.mr_party_name, amount: form.mr_amount, payment_mode: form.mr_payment_mode, remarks: form.mr_remarks } : null,
+        // MR purane print ke liye bhi
+        rv_no: form.includeMR ? (form.rv_no || 'MR') : form.rv_no, rv_am: form.includeMR ? form.mr_amount : form.rv_am,
       };
       const token = localStorage.getItem('token');
       let savedId = id;
       if (isEdit) await api.put(`/consignments/${id}`, finalForm, { headers: { Authorization: `Bearer ${token}` } });
       else { const res = await api.post('/consignments', finalForm, { headers: { Authorization: `Bearer ${token}` } }); savedId = res.data?.data?.id || res.data?.id || finalForm.lr_no; }
       setLastLR(finalForm.branch_id, finalForm.lr_no);
-      setMsg('Bilty Save ho gayi!');
+      setMsg(isEdit ? 'Bilty Update ho gayi!' : 'Bilty Save ho gayi!');
       if (goPrint) navigate(`/bilty-print/${savedId}`); else navigate('/consignments');
     } catch (err) {
       try {
         const drafts = JSON.parse(localStorage.getItem('bilty_drafts') || '[]');
-        drafts.push({ ...form, localDraftId: form.lr_no, grand_total: total });
+        if (isEdit) { const idx = drafts.findIndex(d => (d.localDraftId || d.lr_no) === id); if (idx >= 0) drafts[idx] = { ...drafts[idx], ...form, grand_total: total }; else drafts.push({ ...form, localDraftId: form.lr_no, grand_total: total }); }
+        else drafts.push({ ...form, localDraftId: form.lr_no, grand_total: total });
         localStorage.setItem('bilty_drafts', JSON.stringify(drafts));
         setLastLR(form.branch_id, form.lr_no);
         if (goPrint) navigate(`/bilty-print/${form.lr_no}`); else navigate('/consignments');
@@ -173,43 +211,39 @@ const BiltyEntry = () => {
   const consigneeFiltered = parties.filter(p => (form.consignee_name || '') && p.name.toLowerCase().includes((form.consignee_name || '').toLowerCase()));
   const branchName = (BRANCHES.find(b => b.id === form.branch_id) || {}).name || '';
 
+  if (loadingEdit) return <div className="text-center p-10 font-bold text-xl">Bilty Load Ho Rahi Hai...</div>;
+
   return (
     <div className="min-h-screen bg-gray-100 p-4">
       <form onSubmit={e => handleSubmit(e, false)} className="max-w-6xl mx-auto bg-white rounded-lg shadow p-5 space-y-6">
         <div className="flex justify-between items-center flex-wrap gap-3">
-          <div><h1 className="text-2xl font-bold">{isEdit ? 'Edit Bilty' : 'New Bilty Entry'}</h1><p className="text-sm text-gray-600 font-bold">{branchName}</p></div>
+          <div><h1 className="text-2xl font-bold">{isEdit ? `Edit Bilty - ${form.lr_no}` : 'New Bilty Entry'}</h1><p className="text-sm text-gray-600 font-bold">{branchName}</p></div>
           <div className="flex gap-2">
             <button type="button" onClick={() => navigate('/consignments')} className="px-4 py-2 bg-gray-600 text-white rounded font-bold">Back</button>
             <button type="button" disabled={saving} onClick={e => handleSubmit(e, true)} className="px-4 py-2 bg-green-600 text-white rounded font-bold">Save & Print</button>
-            <button type="submit" disabled={saving} className="px-4 py-2 bg-blue-600 text-white rounded font-bold">{saving ? 'Saving...' : 'Save Bilty'}</button>
+            <button type="submit" disabled={saving} className="px-4 py-2 bg-blue-600 text-white rounded font-bold">{saving ? 'Saving...' : isEdit ? 'Update Bilty' : 'Save Bilty'}</button>
           </div>
         </div>
         {error && <p className="bg-red-100 text-red-700 p-3 rounded font-bold">{error}</p>}
         {msg && <p className="bg-green-100 text-green-700 p-3 rounded font-bold">{msg}</p>}
         <div className="text-right font-bold">Grand Total: Rs. {total} /-</div>
 
-        {/* 1. Branch & LR */}
         <div className="border rounded p-4">
           <h2 className="font-bold text-lg mb-3">Branch & LR Details</h2>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            {isAdmin ? (
-              <SelectField label="Branch" name="branch_id" value={form.branch_id} onChange={handleBranchChange}>{BRANCHES.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}</SelectField>
-            ) : (
-              <Field label="Branch" name="branch_id" value={branchName} onChange={() => {}} readOnly={true} />
-            )}
-            <Field label="LR No." name="lr_no" value={form.lr_no} onChange={handleChange} readOnly={true} />
-            <Field label="LR Date" name="lr_date" value={form.lr_date} onChange={handleChange} type="date" />
+            {isAdmin ? <SelectField label="Branch - Edit Kar Sakte Ho" name="branch_id" value={form.branch_id} onChange={handleBranchChange}>{BRANCHES.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}</SelectField> : <Field label="Branch" name="branch_id" value={branchName} onChange={() => {}} />}
+            <Field label="LR No. - Edit Kar Sakte Ho" name="lr_no" value={form.lr_no} onChange={handleChange} />
+            <Field label="LR Date - Edit Kar Sakte Ho" name="lr_date" value={form.lr_date} onChange={handleChange} type="date" />
           </div>
         </div>
 
-        {/* 2. Route */}
         <div className="border rounded p-4">
           <h2 className="font-bold text-lg mb-3">Route Details</h2>
           <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
             <Field label="From Code" name="from_code" value={form.from_code} onChange={handleChange} />
-            <Field label="From Name" name="from_name" value={form.from_name} onChange={handleChange} uppercase={true} />
+            <Field label="From Name" name="from_name" value={form.from_name} onChange={handleChange} />
             <Field label="To Code" name="to_code" value={form.to_code} onChange={handleChange} />
-            <Field label="To Name" name="to_name" value={form.to_name} onChange={handleChange} uppercase={true} />
+            <Field label="To Name" name="to_name" value={form.to_name} onChange={handleChange} />
             <SelectField label="Delivery Type" name="delivery_type" value={form.delivery_type} onChange={handleChange}><option>DOOR DELIVERY</option><option>GODOWN DELIVERY</option><option>SELF DELIVERY</option></SelectField>
             <Field label="Issuing Office" name="issuing_office" value={form.issuing_office} onChange={handleChange} />
             <Field label="Delay Days" name="delay_days" value={form.delay_days} onChange={handleChange} type="number" />
@@ -219,43 +253,40 @@ const BiltyEntry = () => {
           </div>
         </div>
 
-        {/* 3. Consignor */}
         <div className="border rounded p-4">
           <h2 className="font-bold text-lg mb-3">Consignor Details</h2>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div className="relative">
-              <Field label="Consignor Name *" name="consignor_name" value={form.consignor_name} onChange={(e) => { handleChange(e); setShowConsignorList(true); }} uppercase={true} placeholder="Naam likhe" />
+              <Field label="Consignor Name *" name="consignor_name" value={form.consignor_name} onChange={(e) => { handleChange(e); setShowConsignorList(true); }} placeholder="Naam likhe" />
               {showConsignorList && consignorFiltered.length > 0 && <div className="absolute z-10 bg-white border shadow rounded w-full max-h-40 overflow-auto">{consignorFiltered.map(p => <div key={p.code} onClick={() => pickParty(p, 'consignor')} className="p-2 hover:bg-gray-100 cursor-pointer text-sm">{p.name} - {p.code}</div>)}</div>}
             </div>
             <AddressField label="Consignor Address" name="consignor_address" value={form.consignor_address} onChange={handleChange} placeholder="Pura address likhe" />
-            <Field label="Consignor GST No." name="consignor_gst" value={form.consignor_gst} onChange={handleChange} uppercase={true} />
-            <Field label="Customer Code" name="consignor_code" value={form.consignor_code} onChange={handleChange} readOnly={true} />
+            <Field label="Consignor GST No." name="consignor_gst" value={form.consignor_gst} onChange={handleChange} />
+            <Field label="Customer Code" name="consignor_code" value={form.consignor_code} onChange={handleChange} />
             <Field label="Invoice No." name="invoice_no" value={form.invoice_no} onChange={handleChange} />
             <Field label="Invoice Date" name="invoice_date" value={form.invoice_date} onChange={handleChange} type="date" />
           </div>
         </div>
 
-        {/* 4. Consignee */}
         <div className="border rounded p-4">
           <h2 className="font-bold text-lg mb-3">Consignee Details</h2>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div className="relative">
-              <Field label="Consignee Name *" name="consignee_name" value={form.consignee_name} onChange={(e) => { handleChange(e); setShowConsigneeList(true); }} uppercase={true} placeholder="Naam likhe" />
+              <Field label="Consignee Name *" name="consignee_name" value={form.consignee_name} onChange={(e) => { handleChange(e); setShowConsigneeList(true); }} placeholder="Naam likhe" />
               {showConsigneeList && consigneeFiltered.length > 0 && <div className="absolute z-10 bg-white border shadow rounded w-full max-h-40 overflow-auto">{consigneeFiltered.map(p => <div key={p.code} onClick={() => pickParty(p, 'consignee')} className="p-2 hover:bg-gray-100 cursor-pointer text-sm">{p.name} - {p.code}</div>)}</div>}
             </div>
             <AddressField label="Consignee Address" name="consignee_address" value={form.consignee_address} onChange={handleChange} placeholder="Pura address likhe" />
-            <Field label="Consignee GST No." name="consignee_gst" value={form.consignee_gst} onChange={handleChange} uppercase={true} />
-            <Field label="Customer Code" name="consignee_code" value={form.consignee_code} onChange={handleChange} readOnly={true} />
+            <Field label="Consignee GST No." name="consignee_gst" value={form.consignee_gst} onChange={handleChange} />
+            <Field label="Customer Code" name="consignee_code" value={form.consignee_code} onChange={handleChange} />
             <Field label="PO No." name="po_no" value={form.po_no} onChange={handleChange} />
             <Field label="PO Date" name="po_date" value={form.po_date} onChange={handleChange} type="date" />
           </div>
         </div>
 
-        {/* 5. Lorry */}
         <div className="border rounded p-4">
           <h2 className="font-bold text-lg mb-3">Lorry & Delivery Details</h2>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <Field label="Lorry No." name="lorry_no" value={form.lorry_no} onChange={handleChange} uppercase={true} />
+            <Field label="Lorry No." name="lorry_no" value={form.lorry_no} onChange={handleChange} />
             <Field label="Driver Mobile No." name="driver_mobile" value={form.driver_mobile} onChange={handleChange} />
             <Field label="Unloading Party Mobile No." name="unloading_party_mobile" value={form.unloading_party_mobile} onChange={handleChange} />
             <AddressField label="Delivery Godown Address" name="delivery_godown_address" value={form.delivery_godown_address} onChange={handleChange} />
@@ -263,12 +294,11 @@ const BiltyEntry = () => {
           </div>
         </div>
 
-        {/* 6. Goods */}
         <div className="border rounded p-4">
           <h2 className="font-bold text-lg mb-3">Goods Details</h2>
           <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
             <Field label="No. of Packages" name="no_of_packages" value={form.no_of_packages} onChange={handleChange} type="number" />
-            <Field label="Method of Packing" name="method_of_packing" value={form.method_of_packing} onChange={handleChange} uppercase={true} />
+            <Field label="Method of Packing" name="method_of_packing" value={form.method_of_packing} onChange={handleChange} />
             <Field label="HSN Code" name="hsn_code" value={form.hsn_code} onChange={handleChange} />
             <Field label="Declared Value (Rs.)" name="declared_value" value={form.declared_value} onChange={handleChange} type="number" />
             <div className="md:col-span-4"><AddressField label="Description (Said to Contain)" name="description" value={form.description} onChange={handleChange} placeholder="Maal ka naam likhe" /></div>
@@ -287,7 +317,6 @@ const BiltyEntry = () => {
           <button type="button" onClick={handleCalcCFT} className="mt-3 px-3 py-2 bg-gray-200 rounded font-bold text-sm">CFT Calculate Kare</button>
         </div>
 
-        {/* 7. Insurance */}
         <div className="border rounded p-4">
           <h2 className="font-bold text-lg mb-3">Insurance Details</h2>
           <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
@@ -298,7 +327,6 @@ const BiltyEntry = () => {
           </div>
         </div>
 
-        {/* 8. Booking */}
         <div className="border rounded p-4">
           <h2 className="font-bold text-lg mb-3">Booking & Payment Details</h2>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -308,13 +336,12 @@ const BiltyEntry = () => {
           </div>
         </div>
 
-        {/* 9. MR - AB ADD HO GAYA */}
         <div className="border rounded p-4 bg-yellow-50">
           <h2 className="font-bold text-lg mb-3">Money Receipt (MR) Details</h2>
           <label className="flex items-center gap-2 font-bold text-sm mb-3"><input type="checkbox" name="includeMR" checked={form.includeMR} onChange={handleChange} /> MR Include Kare</label>
           {form.includeMR && (
             <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-              <Field label="MR Party Name" name="mr_party_name" value={form.mr_party_name} onChange={handleChange} uppercase={true} />
+              <Field label="MR Party Name" name="mr_party_name" value={form.mr_party_name} onChange={handleChange} />
               <Field label="MR Amount (Rs.)" name="mr_amount" value={form.mr_amount} onChange={handleChange} type="number" />
               <SelectField label="Payment Mode" name="mr_payment_mode" value={form.mr_payment_mode} onChange={handleChange}><option>Cash</option><option>UPI</option><option>Bank Transfer</option><option>Cheque</option></SelectField>
               <Field label="Remarks" name="mr_remarks" value={form.mr_remarks} onChange={handleChange} />
@@ -322,7 +349,6 @@ const BiltyEntry = () => {
           )}
         </div>
 
-        {/* 10. Charges */}
         <div className="border rounded p-4">
           <h2 className="font-bold text-lg mb-3">Charges Details</h2>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -344,7 +370,7 @@ const BiltyEntry = () => {
         <div className="flex gap-2 justify-end">
           <button type="button" onClick={() => navigate('/consignments')} className="px-4 py-2 bg-gray-600 text-white rounded font-bold">Back</button>
           <button type="button" disabled={saving} onClick={e => handleSubmit(e, true)} className="px-4 py-2 bg-green-600 text-white rounded font-bold">Save & Print</button>
-          <button type="submit" disabled={saving} className="px-4 py-2 bg-blue-600 text-white rounded font-bold">{saving ? 'Saving...' : 'Save Bilty'}</button>
+          <button type="submit" disabled={saving} className="px-4 py-2 bg-blue-600 text-white rounded font-bold">{saving ? 'Saving...' : isEdit ? 'Update Bilty' : 'Save Bilty'}</button>
         </div>
       </form>
     </div>
