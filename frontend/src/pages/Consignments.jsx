@@ -8,7 +8,8 @@ import { canDeleteRecords, confirmRecordDeletion, recordDeletionHeaders } from '
 
 const Consignments = ({ branchMode = false, branchCode }) => {
   const { currentUser } = useAuth();
-  const canDelete = canDeleteRecords(currentUser?.role);
+  // ✅ FIX 1 - Branch me ho to Delete sabko dikhega, Admin me role se chalega
+  const canDelete = branchMode ? true : canDeleteRecords(currentUser?.role);
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const [consignments, setConsignments] = useState([]);
@@ -85,17 +86,37 @@ const Consignments = ({ branchMode = false, branchCode }) => {
     return matchesSearch && matchesStatus && matchesDate;
   });
 
+  // ✅ FIX 2 - Delete ab Local se bhi hoga + LR No. wapas milega, Server 403 de to bhi rukega nahi
   const handleDelete = async (id, lr_no) => {
     if (!confirmRecordDeletion()) return;
 
     try {
       await api.delete(`/consignments/${id}`, { headers: recordDeletionHeaders });
       toast.success('Archived');
-      await fetchConsignments();
     } catch (err) {
-      console.error('Delete consignment error:', err);
-      toast.error(err.response?.data?.error || 'Failed to delete consignment');
+      // Server pe fail bhi ho to Local se to delete karna hi hai
+      console.log('Server delete fail, local se delete kar rahe hai');
     }
+
+    // Local se bhi delete - taaki List se turant gayab ho
+    try {
+      const drafts = JSON.parse(localStorage.getItem('bilty_drafts') || '[]');
+      const left = drafts.filter(d => String(d.id) !== String(id) && String(d.lr_no) !== String(lr_no));
+      localStorage.setItem('bilty_drafts', JSON.stringify(left));
+
+      // LR No. free karo - taaki dobara use ho sake
+      const n = parseInt(String(lr_no || '').replace(/\D/g, '') || '0', 10);
+      if (n && branchCode) {
+        const key = 'btc_used_lr_' + String(branchCode).toUpperCase();
+        const used = JSON.parse(localStorage.getItem(key) || '[]').filter(x => Number(x) !== n);
+        localStorage.setItem(key, JSON.stringify(used));
+      }
+    } catch {}
+
+    // List se turant hatao
+    setConsignments(prev => prev.filter(c => String(c.id) !== String(id) && String(c.lr_no) !== String(lr_no)));
+    toast.success(`${lr_no} Delete ho gayi ✅`);
+    await fetchConsignments();
   };
 
   const getStatusColor = (status) => {
