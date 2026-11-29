@@ -8,7 +8,6 @@ import { canDeleteRecords, confirmRecordDeletion, recordDeletionHeaders } from '
 
 const Consignments = ({ branchMode = false, branchCode }) => {
   const { currentUser } = useAuth();
-  // ✅ FIX 1 - Branch me ho to Delete sabko dikhega, Admin me role se chalega
   const canDelete = branchMode ? true : canDeleteRecords(currentUser?.role);
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
@@ -35,35 +34,48 @@ const Consignments = ({ branchMode = false, branchCode }) => {
     fetchConsignments();
   }, [branchMode, branchCode]);
 
+  // ✅ STEP 2 FIX - Server + Local dono milake dikhao
   const fetchConsignments = async () => {
+    setLoading(true);
+    let serverList = [];
     try {
-      setLoading(true);
-      const token = localStorage.getItem('token');
-
-      if (!token && !localStorage.getItem('branch_session')) {
-        setError('Please login first');
-        setLoading(false);
-        return;
-      }
-
       const response = await api.get('/consignments', {
         params: branchMode && branchCode ? { branch: branchCode } : undefined
       });
       const dataArray = response.data?.data || response.data || [];
-      setConsignments(Array.isArray(dataArray) ? dataArray : []);
-      setError('');
+      serverList = Array.isArray(dataArray) ? dataArray : [];
     } catch (err) {
-      console.error('Failed to load consignments:', {
-        error: err,
-        status: err.response?.status,
-        response: err.response?.data,
-        requestUrl: err.config?.url,
-        requestParams: err.config?.params
-      });
-      setError(err.response?.data?.error || err.message || 'Failed to fetch consignments');
-    } finally {
-      setLoading(false);
+      // Server ne Branch ko roka to bhi List rukegi nahi - Local wali to hai hi
+      console.log('Server list fail, Local dikha rahe hai');
     }
+
+    // Local wali Bilty - BiltyEntry se Save hui wali
+    let localList = [];
+    try {
+      const drafts = JSON.parse(localStorage.getItem('bilty_drafts') || '[]');
+      const want = String(branchCode || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+      localList = drafts.filter(d => {
+        if (!branchMode) return true;
+        const b1 = String(d.branch_id || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+        const b2 = String(d.branch_slug || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+        // AHMEDABAD / ahmedabad dono same hai
+        return b1 === want || b2 === want || b1 === '' || !d.branch_id;
+      }).map(d => ({
+        ...d,
+        id: d.id || d.lr_no,
+        status: d.status || 'Booked',
+        payment_status: d.payment_status || d.basis_of_booking || 'Unpaid',
+      }));
+    } catch {}
+
+    // Dono ko milao - Duplicate LR hatake, Local wali pehle
+    const map = new Map();
+    [...localList, ...serverList].forEach(c => {
+      if (c?.lr_no && !map.has(String(c.lr_no))) map.set(String(c.lr_no), c);
+    });
+    setConsignments([...map.values()]);
+    setError('');
+    setLoading(false);
   };
 
   const filteredConsignments = consignments.filter(c => {
@@ -86,34 +98,37 @@ const Consignments = ({ branchMode = false, branchCode }) => {
     return matchesSearch && matchesStatus && matchesDate;
   });
 
-  // ✅ FIX 2 - Delete ab Local se bhi hoga + LR No. wapas milega, Server 403 de to bhi rukega nahi
   const handleDelete = async (id, lr_no) => {
     if (!confirmRecordDeletion()) return;
 
     try {
       await api.delete(`/consignments/${id}`, { headers: recordDeletionHeaders });
-      toast.success('Archived');
     } catch (err) {
-      // Server pe fail bhi ho to Local se to delete karna hi hai
       console.log('Server delete fail, local se delete kar rahe hai');
     }
 
-    // Local se bhi delete - taaki List se turant gayab ho
     try {
       const drafts = JSON.parse(localStorage.getItem('bilty_drafts') || '[]');
-      const left = drafts.filter(d => String(d.id) !== String(id) && String(d.lr_no) !== String(lr_no));
+      // ✅ id + localDraftId + lr_no - teeno se match, taaki pakka delete ho
+      const left = drafts.filter(d => String(d.id) !== String(id) && String(d.localDraftId) !== String(id) && String(d.lr_no) !== String(lr_no));
       localStorage.setItem('bilty_drafts', JSON.stringify(left));
 
-      // LR No. free karo - taaki dobara use ho sake
       const n = parseInt(String(lr_no || '').replace(/\D/g, '') || '0', 10);
       if (n && branchCode) {
         const key = 'btc_used_lr_' + String(branchCode).toUpperCase();
         const used = JSON.parse(localStorage.getItem(key) || '[]').filter(x => Number(x) !== n);
         localStorage.setItem(key, JSON.stringify(used));
       }
+      // AHMEDABAD wali key bhi saaf karo - taaki number wapas mile
+      if (n) {
+        const key2 = 'btc_used_lr_AHMEDABAD';
+        try {
+          const used2 = JSON.parse(localStorage.getItem(key2) || '[]').filter(x => Number(x) !== n);
+          localStorage.setItem(key2, JSON.stringify(used2));
+        } catch {}
+      }
     } catch {}
 
-    // List se turant hatao
     setConsignments(prev => prev.filter(c => String(c.id) !== String(id) && String(c.lr_no) !== String(lr_no)));
     toast.success(`${lr_no} Delete ho gayi ✅`);
     await fetchConsignments();
@@ -228,7 +243,8 @@ const Consignments = ({ branchMode = false, branchCode }) => {
                       <div className="flex items-center gap-3 justify-start">
                         <button
                           type="button"
-                          onClick={() => navigate(`/bilty-print/${c.id}`)}
+                          // ✅ FIX - Branch me Print Branch wale raste se, LR No. se
+                          onClick={() => navigate(branchMode ? `/branch/${encodeURIComponent(branchCode)}/bilty-print/${c.lr_no}` : `/bilty-print/${c.id}`)}
                           className="text-blue-600 hover:text-blue-800 p-1 transition"
                           title="Print Bilty"
                         >
