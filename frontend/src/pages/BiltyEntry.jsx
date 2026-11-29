@@ -75,7 +75,7 @@ const emptyForm = {
   issuing_office: '', insurance_company: '', policy_no: '', insurance_date: '', insurance_amount: '',
   freight: '', aoc_amount: '', eov_charges: '', cover_charges: '', material_mgmt_ch: '',
   collection_charges: '', door_dly_charges: '', pass_cc_charges: '', enroute_charges: '', statistical_charges: '', misc_charges: '',
-  grand_total: '', declared_value: '', basis_of_booking: 'TO_PAY', billed_at: '', gst_through: 'CONSIGNOR',
+  grand_total: '', declared_value: '', invoice_value: '', basis_of_booking: 'TO_PAY', billed_at: '', gst_through: 'CONSIGNOR',
   includeMR: false, mr_party_name: '', mr_amount: '', mr_payment_mode: 'Cash', mr_remarks: '',
   rv_no: '', rv_dt: '', rv_am: '',
 };
@@ -98,20 +98,18 @@ const BiltyEntry = () => {
   const [showConsigneeList, setShowConsigneeList] = useState(false);
   const [loadingEdit, setLoadingEdit] = useState(isEdit);
 
-  // ===== EDIT LOAD - SAB KUCH EDIT HOGA =====
   useEffect(() => {
     if (!isEdit) { setForm(p => ({ ...p, lr_no: getNextLR(p.branch_id) })); return; }
     setLoadingEdit(true);
     api.get(`/consignments/${id}`).then(r => {
       const d = r.data?.data || r.data || {};
-      // Branch Lock - sirf apni branch ki edit kar sakta hai, Admin sabki
       if (!isAdmin && d.branch_id && d.branch_id !== userBranch) {
         setError('Ye Bilty aapki Branch ki nahi hai, aap isko Edit nahi kar sakte.');
         setTimeout(() => navigate('/consignments'), 1500);
         return;
       }
-      // MR ka purana data bhi wapas lao
       const mr = d.mrData || d.mr_data || {};
+      const invVal = d.invoice_value || d.declared_value || '';
       setForm(p => ({
         ...emptyForm, ...d,
         branch_id: d.branch_id || p.branch_id,
@@ -120,7 +118,6 @@ const BiltyEntry = () => {
         mr_amount: d.mr_amount || mr.amount || '',
         mr_payment_mode: d.mr_payment_mode || mr.payment_mode || 'Cash',
         mr_remarks: d.mr_remarks || mr.remarks || '',
-        // purane naam wale field bhi
         method_of_packing: d.method_of_packing || d.package_type || '',
         description: d.description || d.material_desc || '',
         actual_weight: d.actual_weight || d.act_wt || '',
@@ -130,6 +127,7 @@ const BiltyEntry = () => {
         aoc_amount: d.aoc_amount || d.aoc_percent || '',
         material_mgmt_ch: d.material_mgmt_ch || d.material_charges || '',
         pass_cc_charges: d.pass_cc_charges || d.with_pass_charges || '',
+        declared_value: invVal, invoice_value: invVal,
       }));
     }).catch(() => setError('Bilty load nahi hui, dobara try karo')).finally(() => setLoadingEdit(false));
     // eslint-disable-next-line
@@ -137,7 +135,6 @@ const BiltyEntry = () => {
 
   const handleBranchChange = (e) => {
     const bid = e.target.value;
-    // New me Branch badle to LR apne aap, Edit me jo LR hai wahi rahega, chahe to haath se badal sakte ho
     if (!isEdit) setForm(p => ({ ...p, branch_id: bid, lr_no: getNextLR(bid) }));
     else setForm(p => ({ ...p, branch_id: bid }));
   };
@@ -146,7 +143,12 @@ const BiltyEntry = () => {
     const { name, value, type, checked } = e.target;
     let v = value;
     if (['consignor_name', 'consignee_name', 'consignor_gst', 'consignee_gst', 'from_name', 'to_name', 'lorry_no', 'method_of_packing', 'mr_party_name'].includes(name)) v = value.toUpperCase();
-    setForm(p => ({ ...p, [name]: type === 'checkbox' ? checked : v }));
+    setForm(p => {
+      const next = { ...p, [name]: type === 'checkbox' ? checked : v };
+      if (name === 'declared_value') next.invoice_value = v;
+      if (name === 'invoice_value') next.declared_value = v;
+      return next;
+    });
   };
 
   const pickParty = (party, type) => {
@@ -180,12 +182,12 @@ const BiltyEntry = () => {
         ...form,
         consignor_code: form.consignor_code || c1?.code || '', consignee_code: form.consignee_code || c2?.code || '',
         grand_total: total,
+        declared_value: form.invoice_value || form.declared_value, invoice_value: form.invoice_value || form.declared_value,
         package_type: form.method_of_packing, material_desc: form.description,
         act_wt: form.actual_weight, chg_wt: form.charged_weight, freight_rate: form.rate,
         total_cft_cmt: form.total_cft, aoc_percent: form.aoc_amount, material_charges: form.material_mgmt_ch,
-        with_pass_charges: form.pass_cc_charges, lorry_no: form.lorry_no,
+        with_pass_charges: form.pass_cc_charges,
         mrData: form.includeMR ? { party_name: form.mr_party_name, amount: form.mr_amount, payment_mode: form.mr_payment_mode, remarks: form.mr_remarks } : null,
-        // MR purane print ke liye bhi
         rv_no: form.includeMR ? (form.rv_no || 'MR') : form.rv_no, rv_am: form.includeMR ? form.mr_amount : form.rv_am,
       };
       const token = localStorage.getItem('token');
@@ -231,9 +233,9 @@ const BiltyEntry = () => {
         <div className="border rounded p-4">
           <h2 className="font-bold text-lg mb-3">Branch & LR Details</h2>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            {isAdmin ? <SelectField label="Branch - Edit Kar Sakte Ho" name="branch_id" value={form.branch_id} onChange={handleBranchChange}>{BRANCHES.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}</SelectField> : <Field label="Branch" name="branch_id" value={branchName} onChange={() => {}} />}
-            <Field label="LR No. - Edit Kar Sakte Ho" name="lr_no" value={form.lr_no} onChange={handleChange} />
-            <Field label="LR Date - Edit Kar Sakte Ho" name="lr_date" value={form.lr_date} onChange={handleChange} type="date" />
+            {isAdmin ? <SelectField label="Branch" name="branch_id" value={form.branch_id} onChange={handleBranchChange}>{BRANCHES.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}</SelectField> : <Field label="Branch" name="branch_id" value={branchName} onChange={() => {}} />}
+            <Field label="LR No." name="lr_no" value={form.lr_no} onChange={handleChange} />
+            <Field label="LR Date" name="lr_date" value={form.lr_date} onChange={handleChange} type="date" />
           </div>
         </div>
 
@@ -296,19 +298,20 @@ const BiltyEntry = () => {
 
         <div className="border rounded p-4">
           <h2 className="font-bold text-lg mb-3">Goods Details</h2>
-          <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+          <div className="grid grid-cols-1 md:grid-cols-5 gap-4">
             <Field label="No. of Packages" name="no_of_packages" value={form.no_of_packages} onChange={handleChange} type="number" />
             <Field label="Method of Packing" name="method_of_packing" value={form.method_of_packing} onChange={handleChange} />
             <Field label="HSN Code" name="hsn_code" value={form.hsn_code} onChange={handleChange} />
-            <Field label="Declared Value (Rs.)" name="declared_value" value={form.declared_value} onChange={handleChange} type="number" />
+            <Field label="Actual Weight (Kgs)" name="actual_weight" value={form.actual_weight} onChange={handleChange} type="number" />
+            <Field label="Charged Weight (Kgs)" name="charged_weight" value={form.charged_weight} onChange={handleChange} type="number" />
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-4 gap-4 mt-4">
             <div className="md:col-span-4"><AddressField label="Description (Said to Contain)" name="description" value={form.description} onChange={handleChange} placeholder="Maal ka naam likhe" /></div>
             <Field label="Length" name="length" value={form.length} onChange={handleChange} type="number" />
             <Field label="Width" name="width" value={form.width} onChange={handleChange} type="number" />
             <Field label="Height" name="height" value={form.height} onChange={handleChange} type="number" />
             <Field label="No. of Pkgs (Dimension)" name="no_of_pkgs_dimension" value={form.no_of_pkgs_dimension} onChange={handleChange} type="number" />
             <Field label="Total CFT / CMT" name="total_cft" value={form.total_cft} onChange={handleChange} type="number" />
-            <Field label="Actual Weight (Kgs)" name="actual_weight" value={form.actual_weight} onChange={handleChange} type="number" />
-            <Field label="Charged Weight (Kgs)" name="charged_weight" value={form.charged_weight} onChange={handleChange} type="number" />
             <Field label="Rate" name="rate" value={form.rate} onChange={handleChange} type="number" />
             <Field label="Private Marks" name="private_marks" value={form.private_marks} onChange={handleChange} />
             <Field label="E-Way Bill No." name="eway_bill_no" value={form.eway_bill_no} onChange={handleChange} />
@@ -329,8 +332,9 @@ const BiltyEntry = () => {
 
         <div className="border rounded p-4">
           <h2 className="font-bold text-lg mb-3">Booking & Payment Details</h2>
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
             <SelectField label="Basis of Booking" name="basis_of_booking" value={form.basis_of_booking} onChange={handleChange}><option value="TO_PAY">(1) To Pay</option><option value="TO_BE_BILLED">(2) To Be Billed</option><option value="PAID">(3) Paid</option></SelectField>
+            <Field label="Invoice Value (Rs.)" name="invoice_value" value={form.invoice_value || form.declared_value} onChange={handleChange} type="number" />
             <Field label="Billed At With M/s" name="billed_at" value={form.billed_at} onChange={handleChange} />
             <SelectField label="GST Through" name="gst_through" value={form.gst_through} onChange={handleChange}><option>CONSIGNOR</option><option>CONSIGNEE</option><option>NBT.C</option></SelectField>
           </div>
