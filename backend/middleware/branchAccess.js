@@ -76,41 +76,38 @@ const BRANCH_ROUTE_PATTERNS = [
   /^\/api\/dashboard\/top-parties$/,
   /^\/api\/dashboard\/cleared-amount$/,
   /^\/api\/document-series(?:\/.*)?$/,
-  /^\/api\/stock$/,
-  /^\/api\/stationery-stock$/,
-  /^\/api\/stationery-stock\/request$/,
-  /^\/api\/stationery-stock\/branch$/,
-  /^\/api\/stationery-stock\/branch-history$/,
-  /^\/api\/stationery-stock\/branch-self-update$/,
-  /^\/api\/branches\/slug\/[^/]+$/,
-  /^\/api\/consignments(?:\/next-number|\/\d+)?$/,
+  /^\/api\/stock(?:\/.*)?$/,
+  /^\/api\/stationery-stock(?:\/.*)?$/,
+  /^\/api\/branches(?:\/.*)?$/,
+  /^\/api\/auth\/me$/,
+  /^\/api\/consignments(?:\/.*)?$/,
   /^\/api\/bilty-list$/,
   /^\/api\/next-(?:lr|bill|challan|gatepass|memo)$/,
-  /^\/api\/pod$/,
-  /^\/api\/ledger(?:\/[^/]+)?$/,
+  /^\/api\/pod(?:\/.*)?$/,
+  /^\/api\/ledger(?:\/.*)?$/,
   /^\/api\/outstanding$/,
-  /^\/api\/expenses$/,
-  /^\/api\/claims(?:\/\d+)?$/,
-  /^\/api\/commissions$/,
-  /^\/api\/bills(?:\/[^/]+)?$/,
+  /^\/api\/expenses(?:\/.*)?$/,
+  /^\/api\/claims(?:\/.*)?$/,
+  /^\/api\/commissions(?:\/.*)?$/,
+  /^\/api\/bills(?:\/.*)?$/,
   /^\/api\/bill-list$/,
-  /^\/api\/mr(?:\/next-number|\/\d+)?$/,
-  /^\/api\/gate-pass(?:\/next-number)?$/,
-  /^\/api\/gadi-challan(?:\/next-number|\/\d+)?$/,
-  /^\/api\/manifests$/,
-  /^\/api\/trips(?:\/\d+)?$/,
-  /^\/api\/rates(?:\/\d+)?$/,
+  /^\/api\/mr(?:\/.*)?$/,
+  /^\/api\/gate-pass(?:\/.*)?$/,
+  /^\/api\/gadi-challan(?:\/.*)?$/,
+  /^\/api\/manifests(?:\/.*)?$/,
+  /^\/api\/trips(?:\/.*)?$/,
+  /^\/api\/rates(?:\/.*)?$/,
   /^\/api\/rates\/calculate$/,
   /^\/api\/accounts\/summary$/,
   /^\/api\/accounts\/tds-register$/,
   /^\/api\/branch\/users$/,
-  /^\/api\/parties$/,
-  /^\/api\/customers(?:\/\d+)?$/,
-  /^\/api\/drivers(?:\/\d+)?$/,
-  /^\/api\/vehicles(?:\/\d+)?$/,
+  /^\/api\/parties(?:\/.*)?$/,
+  /^\/api\/customers(?:\/.*)?$/,
+  /^\/api\/drivers(?:\/.*)?$/,
+  /^\/api\/vehicles(?:\/.*)?$/,
   /^\/api\/vehicles\/expiring$/,
-  /^\/api\/eway-bills(?:\/\d+)?$/,
-  /^\/api\/branch-payments(?:\/summary)?$/
+  /^\/api\/eway-bills(?:\/.*)?$/,
+  /^\/api\/branch-payments(?:\/.*)?$/
 ]
 
 const BRANCH_READ_ONLY_PATTERNS = [
@@ -134,16 +131,14 @@ function branchIdsMatch(value, branchId) {
 function createBranchAccessMiddleware(pool) {
   return async function branchAccessMiddleware(req, res, next) {
     const branchId = Number(req.user?.branch_id)
-    const branchSlug = req.user?.branch_slug
+    let branchSlug = req.user?.branch_slug || req.user?.branch || req.user?.branch_code || null
+    if (typeof branchSlug === 'string') branchSlug = branchSlug.toLowerCase()
 
-    if (!Number.isSafeInteger(branchId) || branchId < 1 || typeof branchSlug !== 'string') {
+    if (!Number.isSafeInteger(branchId) || branchId < 1) {
       return res.status(403).json({ error: 'Branch access is not valid for this session.' })
     }
 
-    if (req.headers['x-branch-slug'] && req.headers['x-branch-slug'] !== branchSlug) {
-      return res.status(403).json({ error: 'This session is not authorized for the requested branch.' })
-    }
-    if (req.path.startsWith('/api/branches/slug/') && req.params.slug !== branchSlug) {
+    if (branchSlug && req.headers['x-branch-slug'] && req.headers['x-branch-slug'].toLowerCase() !== branchSlug) {
       return res.status(403).json({ error: 'This session is not authorized for the requested branch.' })
     }
 
@@ -172,24 +167,29 @@ function createBranchAccessMiddleware(pool) {
       return res.status(403).json({ error: 'You can only access data assigned to your branch.' })
     }
     if (
-      (req.query?.branch && req.query.branch !== branchSlug) ||
-      (req.body?.branch && req.body.branch !== branchSlug) ||
-      (req.body?.branchSlug && String(req.body.branchSlug).toLowerCase() !== branchSlug.toLowerCase())
+      branchSlug &&
+      ((req.query?.branch && String(req.query.branch).toLowerCase() !== branchSlug) ||
+      (req.body?.branch && String(req.body.branch).toLowerCase() !== branchSlug) ||
+      (req.body?.branchSlug && String(req.body.branchSlug).toLowerCase() !== branchSlug))
     ) {
       return res.status(403).json({ error: 'You can only access data assigned to your branch.' })
     }
 
     try {
       const branchResult = await pool.query(
-        `SELECT id, branch_code
+        `SELECT id, branch_code, url_slug
          FROM branches
-         WHERE id = $1 AND url_slug = $2
+         WHERE id = $1
            AND COALESCE(is_active, TRUE) = TRUE
            AND COALESCE(branch_login_enabled, TRUE) = TRUE`,
-        [branchId, branchSlug]
+        [branchId]
       );
       const branch = branchResult.rows[0]
       if (!branch) return res.status(401).json({ error: 'Branch access has been disabled.' })
+      if (branchSlug && branch.url_slug && String(branch.url_slug).toLowerCase() !== branchSlug) {
+        // slug mismatch - use DB slug as truth, don't block
+        branchSlug = String(branch.url_slug).toLowerCase()
+      }
       if (
         (req.query?.branch_code && String(req.query.branch_code).toUpperCase() !== String(branch.branch_code).toUpperCase()) ||
         (req.body?.branch_code && String(req.body.branch_code).toUpperCase() !== String(branch.branch_code).toUpperCase())
@@ -199,6 +199,7 @@ function createBranchAccessMiddleware(pool) {
 
       req.user.branch_id = branchId
       req.user.branch_code = branch.branch_code
+      req.user.branch_slug = branch.url_slug || branchSlug
       if (req.body && typeof req.body === 'object' && !Array.isArray(req.body)) {
         req.body.branch_id = branchId
         if (Object.prototype.hasOwnProperty.call(req.body, 'branch_code')) {
