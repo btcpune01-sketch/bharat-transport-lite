@@ -85,11 +85,11 @@ export const freeLRNumber = (branchId, lrNo) => {
   localStorage.setItem(key, JSON.stringify(arr));
 };
 
-const Field = ({ label, name, value, onChange, type = 'text', placeholder = '' }) => (
+const Field = ({ label, name, value, onChange, type = 'text', placeholder = '', readOnly = false, disabled = false }) => (
   <label className="flex flex-col gap-1 text-sm font-bold">
     <span>{label}</span>
-    <input type={type} name={name} value={value ?? ''} onChange={onChange} placeholder={placeholder}
-      className="border border-gray-300 p-2 rounded font-normal bg-white w-full" />
+    <input type={type} name={name} value={value ?? ''} onChange={onChange} placeholder={placeholder} readOnly={readOnly} disabled={disabled}
+      className={`border border-gray-300 p-2 rounded font-normal w-full ${readOnly || disabled ? 'bg-gray-100 cursor-not-allowed' : 'bg-white'}`} />
   </label>
 );
 const SelectField = ({ label, name, value, onChange, children }) => (
@@ -128,9 +128,15 @@ const emptyForm = {
 };
 
 const BiltyEntry = () => {
-  // URL se branch - /branch/ahmedabad/bilty-entry -> AHMEDABAD
+  // ✅ FIX 1 - URL se Branch - Hash se bhi, Params se bhi. Kabhi galat ADMIN nahi aayega.
   const { branchSlug, branch, id } = useParams();
-  const slugFromUrl = branchSlug || branch || 'admin';
+  const slugFromUrl = (() => {
+    const full = window.location.hash || window.location.pathname || '';
+    const parts = full.replace('#', '').split('/').filter(Boolean);
+    const idx = parts.findIndex(p => p.toLowerCase() === 'branch');
+    if (idx >= 0 && parts[idx + 1]) return parts[idx + 1].toLowerCase();
+    return String(branchSlug || branch || 'admin').toLowerCase();
+  })();
   const urlBranch = getBranchBySlug(slugFromUrl);
   const navigate = useNavigate();
   // Edit wali id - /branch/ahmedabad/bilty-entry/:id ya /consignments/:id/edit dono chalegi
@@ -138,7 +144,8 @@ const BiltyEntry = () => {
   const isEdit = !!editId;
 
   const loggedUser = (() => { try { return JSON.parse(localStorage.getItem('user') || '{}'); } catch { return {}; } })();
-  const isAdminUrl = urlBranch.id === 'ADMIN';
+  // ✅ FIX 2 - Sirf sach me admin URL ho tabhi Admin samjho
+  const isAdminUrl = slugFromUrl === 'admin' && urlBranch.id === 'ADMIN';
 
   const [BRANCHES] = useState(getBranches());
   const [form, setForm] = useState({ ...emptyForm, branch_id: urlBranch.id });
@@ -156,12 +163,14 @@ const BiltyEntry = () => {
 
   // Server se us branch ke saare LR nikaal lo - taaki delete wala + duplicate na aaye
   useEffect(() => {
-    api.get(`/consignments?branch_id=${form.branch_id}`).then(r => {
+    // ✅ FIX - Hamesha URL wali Branch ka LR maango, form wali ka nahi
+    const bid = isAdminUrl ? form.branch_id : urlBranch.id;
+    api.get(`/consignments?branch_id=${bid}`).then(r => {
       const list = r.data?.data || r.data || [];
       if (Array.isArray(list)) setServerUsed(list.map(x => parseInt(String(x.lr_no || '').replace(/\D/g, '') || '0', 10)).filter(Boolean));
     }).catch(() => {});
     // eslint-disable-next-line
-  }, [form.branch_id]);
+  }, [form.branch_id, slugFromUrl]);
 
   useEffect(() => {
     if (!isEdit) {
@@ -202,8 +211,9 @@ const BiltyEntry = () => {
     // eslint-disable-next-line
   }, [editId, slugFromUrl]);
 
-  // Branch badle to uska serial apne aap - New me hi
+  // ✅ FIX 3 - Branch badle to uska serial apne aap - Sirf Admin hi badal sakta hai
   const handleBranchChange = (e) => {
+    if (!isAdminUrl) return;
     const bid = e.target.value;
     if (!isEdit) setForm(p => ({ ...p, branch_id: bid, lr_no: getNextLR(bid, serverUsed) }));
     else setForm(p => ({ ...p, branch_id: bid }));
@@ -211,6 +221,8 @@ const BiltyEntry = () => {
 
   const handleChange = (e) => {
     const { name, value, type, checked } = e.target;
+    // Branch wala Branch ka naam type karke bhi nahi badal sakta
+    if (name === 'branch_id' && !isAdminUrl) return;
     let v = value;
     if (['consignor_name', 'consignee_name', 'consignor_gst', 'consignee_gst', 'from_name', 'to_name', 'lorry_no', 'method_of_packing', 'mr_party_name'].includes(name)) v = value.toUpperCase();
     setForm(p => {
@@ -238,9 +250,11 @@ const BiltyEntry = () => {
     if (l && w && h) { const cft = ((l * w * h * (pkgs || 1)) / 1728).toFixed(2); setForm(p => ({ ...p, total_cft: cft })); }
   };
 
-  const goBack = () => navigate(`/branch/${getBranchById(form.branch_id).slug}/consignments`);
+  // ✅ FIX 4 - Back hamesha usi Branch ke Dashboard pe - Logout pe kabhi nahi
+  const goBack = () => navigate(`/branch/${slugFromUrl}/dashboard`);
+  const goConsignments = () => navigate(`/branch/${slugFromUrl}/consignments`);
   const goPrint = (printId) => {
-    const slug = getBranchById(form.branch_id).slug;
+    const slug = getBranchById(isAdminUrl ? form.branch_id : urlBranch.id).slug;
     // Print hamesha LR se khulega - ID na mile to bhi error nahi
     navigate(`/branch/${slug}/bilty-print/${printId || form.lr_no}`);
   };
@@ -257,6 +271,8 @@ const BiltyEntry = () => {
       setParties(getParties());
       const finalForm = {
         ...form,
+        // ✅ Branch wala apni Branch se bahar Bilty bana hi nahi sakta
+        branch_id: isAdminUrl ? form.branch_id : urlBranch.id,
         consignor_code: form.consignor_code || c1?.code || '', consignee_code: form.consignee_code || c2?.code || '',
         grand_total: total,
         declared_value: form.invoice_value || form.declared_value, invoice_value: form.invoice_value || form.declared_value,
@@ -277,16 +293,17 @@ const BiltyEntry = () => {
       markLRUsed(finalForm.branch_id, finalForm.lr_no);
       setMsg(isEdit ? 'Bilty Update ho gayi!' : 'Bilty Save ho gayi!');
       if (goPrintFlag) goPrint(savedId);
-      else goBack();
+      else goConsignments();
     } catch (err) {
       // Offline / server error - phir bhi save + print, error nahi dikhega
       try {
         const drafts = JSON.parse(localStorage.getItem('bilty_drafts') || '[]');
-        if (isEdit) { const idx = drafts.findIndex(d => String(d.localDraftId || d.lr_no) === String(editId)); if (idx >= 0) drafts[idx] = { ...drafts[idx], ...form, grand_total: total }; else drafts.push({ ...form, localDraftId: form.lr_no, grand_total: total }); }
-        else drafts.push({ ...form, localDraftId: form.lr_no, grand_total: total });
+        const safeForm = { ...form, branch_id: isAdminUrl ? form.branch_id : urlBranch.id, grand_total: total };
+        if (isEdit) { const idx = drafts.findIndex(d => String(d.localDraftId || d.lr_no) === String(editId)); if (idx >= 0) drafts[idx] = { ...drafts[idx], ...safeForm }; else drafts.push({ ...safeForm, localDraftId: form.lr_no }); }
+        else drafts.push({ ...safeForm, localDraftId: form.lr_no });
         localStorage.setItem('bilty_drafts', JSON.stringify(drafts));
-        markLRUsed(form.branch_id, form.lr_no);
-        if (goPrintFlag) goPrint(form.lr_no); else goBack();
+        markLRUsed(safeForm.branch_id, form.lr_no);
+        if (goPrintFlag) goPrint(form.lr_no); else goConsignments();
       } catch { setError('Save nahi hui'); }
     } finally { setSaving(false); }
   };
@@ -314,12 +331,12 @@ const BiltyEntry = () => {
         <div className="border rounded p-4">
           <h2 className="font-bold text-lg mb-3">Branch & LR Details</h2>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            {isAdminUrl && !isEdit ? <SelectField label="Branch" name="branch_id" value={form.branch_id} onChange={handleBranchChange}>{BRANCHES.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}</SelectField> : <Field label="Branch" name="branch_id" value={branchName} onChange={() => {}} />}
+            {isAdminUrl && !isEdit ? <SelectField label="Branch" name="branch_id" value={form.branch_id} onChange={handleBranchChange}>{BRANCHES.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}</SelectField> : <Field label="Branch" name="branch_id" value={branchName} onChange={() => {}} readOnly={true} disabled={true} />}
             {/* LR No. SAB EDIT KAR SAKTE HAI - Admin + Branch */}
             <Field label="LR No. - Edit Kar Sakte Ho" name="lr_no" value={form.lr_no} onChange={handleChange} />
             <Field label="LR Date" name="lr_date" value={form.lr_date} onChange={handleChange} type="date" />
           </div>
-          <p className="text-xs mt-2 text-gray-600 font-bold">Branch: {branchName} | Agla Serial: {getNextLR(form.branch_id, serverUsed)}</p>
+          <p className="text-xs mt-2 text-gray-600 font-bold">Branch: {branchName} | Agla Serial: {getNextLR(isAdminUrl ? form.branch_id : urlBranch.id, serverUsed)}</p>
         </div>
 
         <div className="border rounded p-4">
