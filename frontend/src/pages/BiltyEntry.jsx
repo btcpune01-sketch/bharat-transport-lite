@@ -1,1106 +1,1911 @@
-// FINAL - Branch Edit Fix + Party Auto-Save + Auto Party Code + Auto Capital + Smart Zero Clear
-import { useState, useEffect, useRef } from 'react'
-import { useNavigate, useParams } from 'react-router-dom'
-import api, { biltyAPI, customerAPI } from '../api'
-import toast from 'react-hot-toast'
-import { isDatabaseUnavailable, saveLocalDraft } from '../utils/offlineDrafts'
-import { formatDateForInput } from '../utils/dateFormatter'
-import CreatableBranchSelect from '../components/CreatableBranchSelect'
+import React, { useState, useEffect } from 'react';
+import { Link, useParams, useNavigate } from 'react-router-dom';
+import axios from 'axios';
+import api from '../api';
+import { getLocalDrafts } from '../utils/offlineDrafts';
+import { jsPDF } from 'jspdf';
 
-function CustomSelect({ label, value, onChange, options = [], name, required, searchable = false }) {
-  const [isOpen, setIsOpen] = useState(false)
-  const [searchText, setSearchText] = useState('')
-  const ref = useRef(null)
-  useEffect(() => {
-    const handleClickOutside = (event) => {
-      if (ref.current && !ref.current.contains(event.target)) {
-        setIsOpen(false)
-        setSearchText('')
-      }
-    }
-    document.addEventListener('mousedown', handleClickOutside)
-    return () => document.removeEventListener('mousedown', handleClickOutside)
-  }, [])
-  const safeOptions = Array.isArray(options) ? options : []
-  const matchedOption = safeOptions.find(
-    o => String(o.value) === String(value) || String(o.value).toUpperCase() === String(value || '').toUpperCase()
+const API_URL = import.meta.env.VITE_API_URL || '/api';
+
+const preferredMeasurement = (primary, legacy) => {
+  const primaryNumber = Number(primary);
+  const legacyNumber = Number(legacy);
+  if (primary !== null && primary !== undefined && primary !== '' && primaryNumber !== 0) return primary;
+  if (legacy !== null && legacy !== undefined && legacy !== '' && legacyNumber !== 0) return legacy;
+  return primary ?? legacy ?? 0;
+};
+
+const normalizePrintBasis = (d) => {
+  const raw = String(
+    d?.basis_of_booking ||
+    d?.basis_booking ||
+    d?.booking_basis ||
+    d?.payment_type ||
+    d?.payment_status ||
+    ''
   )
-  const selectedLabel = matchedOption?.label || (label.includes('Select') ? label : `Select ${label}`)
-  const visibleOptions = searchable
-    ? safeOptions.filter(option => option.label.toLowerCase().includes(searchText.toLowerCase()))
-    : safeOptions
+    .trim()
+    .toUpperCase()
+    .replace(/[\s_-]+/g, '_');
+
+  if (raw === 'TO_PAY' || raw === 'TOPAY' || raw === '1') return 'TO_PAY';
+  if (raw === 'TO_BE_BILLED' || raw === 'TO_BB' || raw === 'TBB' || raw === 'TO_BE_BILL' || raw === 'BILLED' || raw === '2') return 'TO_BE_BILLED';
+  if (raw === 'PAID' || raw === '3') return 'PAID';
+  return raw || '';
+};
+
+const formatRs = (val) => {
+  const num = parseFloat(val);
+  if (!val || Number.isNaN(num) || num === 0) return '';
+  return Number.isInteger(num) ? String(num) : num.toFixed(2).replace(/\.00$/, '');
+};
+
+const numberToIndianWords = (num) => {
+  num = Math.floor(Number(num) || 0);
+  if (num === 0) return 'Zero';
+
+  const ones = [
+    '', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine',
+    'Ten', 'Eleven', 'Twelve', 'Thirteen', 'Fourteen', 'Fifteen', 'Sixteen', 'Seventeen', 'Eighteen', 'Nineteen'
+  ];
+  const tens = ['', '', 'Twenty', 'Thirty', 'Forty', 'Fifty', 'Sixty', 'Seventy', 'Eighty', 'Ninety'];
+
+  const twoDigits = (n) => (n < 20 ? ones[n] : tens[Math.floor(n / 10)] + (n % 10 ? ' ' + ones[n % 10] : ''));
+  const threeDigits = (n) => {
+    let str = '';
+    if (Math.floor(n / 100) > 0) {
+      str += ones[Math.floor(n / 100)] + ' Hundred';
+      if (n % 100 > 0) str += ' ';
+    }
+    if (n % 100 > 0) str += twoDigits(n % 100);
+    return str;
+  };
+
+  let result = '';
+  const crore = Math.floor(num / 10000000);
+  num %= 10000000;
+  const lakh = Math.floor(num / 100000);
+  num %= 100000;
+  const thousand = Math.floor(num / 1000);
+  num %= 1000;
+
+  if (crore > 0) result += twoDigits(crore) + ' Crore ';
+  if (lakh > 0) result += twoDigits(lakh) + ' Lakh ';
+  if (thousand > 0) result += twoDigits(thousand) + ' Thousand ';
+  if (num > 0) result += threeDigits(num);
+
+  return result.trim();
+};
+
+const amountInWordsText = (amount) => {
+  const num = parseFloat(amount);
+  if (!num || Number.isNaN(num) || num <= 0) return '';
+  const fixed = num.toFixed(2);
+  const [rsStr, psStr] = fixed.split('.');
+  const rs = parseInt(rsStr, 10) || 0;
+  const ps = parseInt(psStr, 10) || 0;
   return (
-    <div className="relative" ref={ref}>
-      <label className="block text-[#1e293b] text-sm font-medium mb-1">{label}{required && ' *'}</label>
-      <div onClick={() => {
-        setIsOpen(!isOpen)
-        if (isOpen) setSearchText('')
-      }} className="w-full px-4 py-2 bg-white border border-[#c2cddf] rounded-lg text-[#0f172a] cursor-pointer flex justify-between items-center hover:bg-slate-50 transition">
-        <span>{selectedLabel}</span>
-        <svg className={`w-4 h-4 transition-transform ${isOpen ? 'rotate-180' : ''}`} fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 9l-7 7-7-7" /></svg>
+    'Rupees ' +
+    numberToIndianWords(rs) +
+    (ps > 0 ? ' and ' + numberToIndianWords(ps) + ' Paise' : '') +
+    ' Only'
+  );
+};
+
+const BiltyPrint = () => {
+  const { id } = useParams();
+  const navigate = useNavigate();
+  const [data, setData] = useState(null);
+  const [bilties, setBilties] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [includeMR, setIncludeMR] = useState(false);
+  const [mrData, setMrData] = useState({ party_name: '', amount: '', payment_mode: 'Cash', remarks: '' });
+  const [sending, setSending] = useState(false);
+  const [copies, setCopies] = useState({
+    CONSIGNOR_COPY: true,
+    CONSIGNEE_COPY: true,
+    LORRY_COPY: true,
+    HO_COPY: true
+  });
+
+  const formatDate = (dateStr) => {
+    if (!dateStr) return '-';
+    const dateParts = String(dateStr).match(/^(\d{4})-(\d{2})-(\d{2})/);
+    const date = dateParts
+      ? new Date(Number(dateParts[1]), Number(dateParts[2]) - 1, Number(dateParts[3]))
+      : new Date(dateStr);
+    if (Number.isNaN(date.getTime())) return '-';
+    const day = String(date.getDate()).padStart(2, '0');
+    const month = String(date.getMonth() + 1).padStart(2, '0');
+    const year = date.getFullYear();
+    return `${day}-${month}-${year}`;
+  };
+
+  useEffect(() => {
+    if (id) fetchBiltyData();
+  }, [id]);
+
+  useEffect(() => {
+    if (id) return;
+    let active = true;
+    setLoading(true);
+    api.get('/consignments')
+      .then(response => {
+        if (active) setBilties([...getLocalDrafts('bilty'), ...(response.data?.data || [])]);
+      })
+      .catch(err => {
+        console.error('Error fetching bilties:', err);
+        if (active) setError(err.response?.data?.error || 'Unable to load Bilty records.');
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => { active = false; };
+  }, [id]);
+
+  const fetchBiltyData = async () => {
+    setLoading(true);
+    setError('');
+    setData(null);
+    try {
+      const localDraft = getLocalDrafts('bilty').find((draft) => draft.localDraftId === id);
+      if (localDraft) {
+        setData({
+          ...localDraft,
+          actual_weight: preferredMeasurement(localDraft.actual_weight, localDraft.act_wt ?? localDraft.actWt),
+          charged_weight: preferredMeasurement(localDraft.charged_weight, localDraft.chg_wt ?? localDraft.chgWt),
+          no_of_packages: preferredMeasurement(localDraft.no_of_packages, localDraft.package_count),
+          length: preferredMeasurement(localDraft.length, localDraft.l),
+          width: preferredMeasurement(localDraft.width, localDraft.w),
+          height: preferredMeasurement(localDraft.height, localDraft.h),
+          method_of_packing: localDraft.method_of_packing || localDraft.package_type || '',
+          total_cft: preferredMeasurement(localDraft.total_cft, localDraft.total_cft_cmt ?? localDraft.cft_cmt)
+        });
+        setLoading(false);
+        return;
+      }
+      const token = localStorage.getItem('token');
+      const res = await axios.get(`${API_URL}/consignments/${id}`, {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      const bilty = res.data;
+      setData({
+        ...bilty,
+        actual_weight: preferredMeasurement(bilty.actual_weight, bilty.act_wt ?? bilty.actWt),
+        charged_weight: preferredMeasurement(bilty.charged_weight, bilty.chg_wt ?? bilty.chgWt),
+        no_of_packages: preferredMeasurement(bilty.no_of_packages, bilty.package_count),
+        length: preferredMeasurement(bilty.length, bilty.l),
+        width: preferredMeasurement(bilty.width, bilty.w),
+        height: preferredMeasurement(bilty.height, bilty.h),
+        method_of_packing: bilty.method_of_packing || bilty.package_type || '',
+        total_cft: preferredMeasurement(bilty.total_cft, bilty.total_cft_cmt ?? bilty.cft_cmt)
+      });
+      setLoading(false);
+    } catch (err) {
+      console.error('Error fetching bilty:', err);
+      setError(err.response?.data?.error || 'Unable to load this Bilty.');
+      setLoading(false);
+    }
+  };
+
+  const handlePrint = () => {
+    window.print();
+  };
+
+  const handleBackToList = () => navigate('/consignments');
+  const handleBack = () => navigate('/consignments');
+
+  const computeTotal = (d) => {
+    if (!d) return '0.00';
+    const aocVal = parseFloat(d.aoc_amount || d.aoc_percent || 0) || 0;
+    const matVal = parseFloat(d.material_mgmt_ch || d.material_charges || 0) || 0;
+    const passVal = parseFloat(d.pass_cc_charges || d.with_pass_charges || 0) || 0;
+    const sum =
+      (parseFloat(d.freight || 0) || 0) +
+      aocVal +
+      (parseFloat(d.eov_charges || 0) || 0) +
+      (parseFloat(d.cover_charges || 0) || 0) +
+      matVal +
+      (parseFloat(d.collection_charges || 0) || 0) +
+      (parseFloat(d.door_dly_charges || 0) || 0) +
+      passVal +
+      (parseFloat(d.enroute_charges || 0) || 0) +
+      (parseFloat(d.statistical_charges || 0) || 0) +
+      (parseFloat(d.misc_charges || 0) || 0);
+    return (sum > 0 ? sum : parseFloat(d.grand_total || 0) || 0).toFixed(2);
+  };
+
+  const handleWhatsAppShare = async () => {
+    if (!data || sending) return;
+    setSending(true);
+    try {
+      const totalAmt = computeTotal(data);
+      const mrText = includeMR
+        ? `\nMR Party: ${mrData.party_name}\nMR Amount: Rs.${mrData.amount} (${mrData.payment_mode})`
+        : '';
+      const caption = `*BHARAT TRANSPORT COMPANY - Bilty*\n\nLR No: ${data.lr_no}\nDate: ${formatDate(data.lr_date)}\nConsignor: ${data.consignor_name}\nConsignee: ${data.consignee_name}\nRoute: ${data.from_name} -> ${data.to_name}\nTotal Freight: Rs.${data.grand_total || totalAmt}${mrText}\n\nThank you for choosing us!`;
+
+      const pdf = new jsPDF('p', 'mm', 'a4');
+      const copiesList = [];
+      if (copies.CONSIGNOR_COPY) copiesList.push('CONSIGNOR COPY');
+      if (copies.CONSIGNEE_COPY) copiesList.push('CONSIGNEE COPY');
+      if (copies.LORRY_COPY) copiesList.push('LORRY COPY');
+      if (copies.HO_COPY) copiesList.push('HO COPY');
+      if (copiesList.length === 0) copiesList.push('CONSIGNOR COPY');
+
+      const drawOneCopy = (copyLabel, isFirst) => {
+        if (!isFirst) pdf.addPage();
+        let y = 10;
+        pdf.setFont('helvetica', 'bold'); pdf.setFontSize(16);
+        pdf.text('BHARAT TRANSPORT COMPANY', 105, y, { align: 'center' }); y += 6;
+        pdf.setFontSize(8); pdf.setFont('helvetica', 'normal');
+        pdf.text('Head Office: Ward No. 17, Purana Falsa, Pilani Road, Rajgarh, Churu, Rajasthan 331023', 105, y, { align: 'center' }); y += 4;
+        pdf.text('Email: btcpune01@gmail.com | Mob: 9680264231, 6375717265', 105, y, { align: 'center' }); y += 4;
+        pdf.text('GST NO: 08CMRPP0955N1Z5 | PAN NO: CMRPP0955N', 105, y, { align: 'center' }); y += 6;
+        pdf.setFont('helvetica', 'bold'); pdf.setFontSize(11);
+        pdf.text(copyLabel, 105, y, { align: 'center' }); y += 4;
+        pdf.setFontSize(9); pdf.text("Goods Carried At Owner's Risk", 105, y, { align: 'center' }); y += 8;
+        pdf.setFontSize(10);
+        const left = 12, right = 105;
+        const row = (lx, label, val, rx) => {
+          pdf.setFont('helvetica', 'bold'); pdf.text(label, lx, y);
+          pdf.setFont('helvetica', 'normal'); pdf.text(String(val || '-'), lx + 28, y);
+          if (rx) { pdf.setFont('helvetica', 'bold'); pdf.text(rx.l, right, y); pdf.setFont('helvetica', 'normal'); pdf.text(String(rx.v || '-'), right + 28, y); }
+          y += 6;
+        };
+        pdf.setFont('helvetica', 'bold'); pdf.text('CONSIGNOR:', left, y); y += 6;
+        row(left, 'M/s.', data.consignor_name, { l: 'LR NO:', v: data.lr_no });
+        row(left, 'Addr:', data.consignor_address, { l: 'DATE:', v: formatDate(data.lr_date) });
+        row(left, 'GST:', data.consignor_gst, { l: 'FROM:', v: data.from_name });
+        row(left, 'Inv No:', `${data.invoice_no || '-'}  Dt: ${formatDate(data.invoice_date)}`, { l: 'TO:', v: data.to_name });
+        y += 2;
+        pdf.setFont('helvetica', 'bold'); pdf.text('CONSIGNEE:', left, y); y += 6;
+        row(left, 'M/s.', data.consignee_name, { l: 'LORRY NO:', v: data.lorry_no || data.vehicle_no });
+        row(left, 'Addr:', data.consignee_address, { l: 'DRIVER PH:', v: data.driver_mobile });
+        row(left, 'GST:', data.consignee_gst, { l: 'DELIVERY:', v: data.delivery_type || 'DOOR DELIVERY' });
+        row(left, 'P.O. NO:', data.po_no, null);
+        y += 4;
+        pdf.setFont('helvetica', 'bold');
+        pdf.text(`Pkgs: ${data.no_of_packages || 0}   Method: ${data.method_of_packing || data.package_type || '-'}   HSN: ${data.hsn_code || '-'}`, left, y); y += 6;
+        pdf.text(`Act Wt: ${data.actual_weight || 0}   Chg Wt: ${data.charged_weight || 0}   E-Way: ${data.eway_bill_no || '-'}`, left, y); y += 6;
+        pdf.text(`Description: ${data.description || data.material_desc || '-'}`, left, y); y += 6;
+        pdf.text(`Size LxWxH: ${data.length || '-'} x ${data.width || '-'} x ${data.height || '-'}   CFT: ${data.total_cft || data.total_cft_cmt || '-'}`, left, y); y += 6;
+        pdf.text(`Declared Value: Rs.${data.declared_value || '-'}   Basis: ${normalizePrintBasis(data) === 'TO_BE_BILLED' ? 'TO BB' : normalizePrintBasis(data) === 'TO_PAY' ? 'TO PAY' : normalizePrintBasis(data) === 'PAID' ? 'PAID' : '-'}`, left, y); y += 10;
+        pdf.setFont('helvetica', 'bold'); pdf.setFontSize(11); pdf.text('FREIGHT DETAILS', left, y); y += 7;
+        pdf.setFontSize(10); pdf.setFont('helvetica', 'normal');
+        const f = (l, v) => { pdf.text(l, left, y); pdf.text(`Rs.${v || 0}`, 80, y); y += 6; };
+        f('Freight:', data.freight);
+        f('A.O.C:', data.aoc_amount || data.aoc_percent);
+        f('Handling:', data.material_mgmt_ch || data.material_charges);
+        f('Collect:', data.collection_charges);
+        f('Door Del:', data.door_dly_charges);
+        f('Other:', data.misc_charges);
+        y += 2; pdf.setFont('helvetica', 'bold'); pdf.setFontSize(12);
+        pdf.text(`TOTAL: Rs.${totalAmt}/-`, left, y); y += 12;
+        pdf.setFontSize(9); pdf.setFont('helvetica', 'normal');
+        pdf.text("Rajgarh (Churu) Jurisdiction. Owner's risk. No claim after delivery.", left, y); y += 10;
+        pdf.text('For BHARAT TRANSPORT COMPANY', 140, y); y += 10;
+        pdf.text('Signature', 140, y);
+        if (includeMR) {
+          y += 10;
+          pdf.setFont('helvetica', 'bold');
+          pdf.text(`MR - Party: ${mrData.party_name}  Amt: Rs.${mrData.amount}  Mode: ${mrData.payment_mode}  Remarks: ${mrData.remarks}`, left, y);
+        }
+      };
+
+      copiesList.forEach((c, i) => drawOneCopy(c, i === 0));
+
+      const pdfBlob = pdf.output('blob');
+      const fileName = `Bilty-${data.lr_no || id}.pdf`;
+      const pdfFile = new File([pdfBlob], fileName, { type: 'application/pdf' });
+
+      const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+      if (isMobile && navigator.share && navigator.canShare && navigator.canShare({ files: [pdfFile] })) {
+        try {
+          await navigator.share({ files: [pdfFile], title: `Bilty ${data.lr_no}`, text: caption });
+          setSending(false);
+          return;
+        } catch (shareErr) {
+          console.log('Share fail, download pe ja rahe hai:', shareErr);
+        }
+      }
+
+      const url = URL.createObjectURL(pdfBlob);
+      const a = document.createElement('a');
+      a.href = url; a.download = fileName;
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 5000);
+      window.open(`https://wa.me/?text=${encodeURIComponent(caption)}`, '_blank');
+    } catch (err) {
+      console.error('WhatsApp PDF Error:', err);
+      alert('Kuch gadbad hui: ' + err.message);
+    } finally {
+      setSending(false);
+    }
+  };
+
+  if (loading) return <div role="status" className="text-center p-10 text-xl font-bold">Loading Bilty Data...</div>;
+
+  if (!id) {
+    return (
+      <div className="min-h-screen bg-gray-100 p-4">
+        <main className="max-w-5xl mx-auto bg-white rounded-lg shadow p-6">
+          <div className="flex justify-between items-center mb-6">
+            <h1 className="text-2xl font-bold">Select a Bilty to Print</h1>
+            <button onClick={handleBack} className="px-4 py-2 bg-gray-600 text-white rounded-lg">← Back</button>
+          </div>
+          {error && <p role="alert" className="text-red-700 mb-4">{error}</p>}
+          <div className="overflow-x-auto">
+            <table className="w-full text-left">
+              <thead className="bg-gray-100">
+                <tr>
+                  <th className="p-3">LR No.</th>
+                  <th className="p-3">Date</th>
+                  <th className="p-3">Consignor</th>
+                  <th className="p-3">Consignee</th>
+                  <th className="p-3">Action</th>
+                </tr>
+              </thead>
+              <tbody>
+                {bilties.length === 0 ? (
+                  <tr><td colSpan="5" className="p-6 text-center text-gray-500">No bilties found.</td></tr>
+                ) : bilties.map(bilty => (
+                  <tr key={bilty.id || bilty.localDraftId} className="border-t hover:bg-gray-50">
+                    <td className="p-3 font-semibold">{bilty.lr_no}</td>
+                    <td className="p-3">{formatDate(bilty.lr_date)}</td>
+                    <td className="p-3">{bilty.consignor_name || '-'}</td>
+                    <td className="p-3">{bilty.consignee_name || '-'}</td>
+                    <td className="p-3">
+                      <Link className="text-blue-700 underline" to={`/bilty-print/${bilty.id || bilty.localDraftId}`}>Print</Link>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </main>
       </div>
-      {isOpen && (
-        <div className="absolute z-50 w-full mt-1 bg-white border border-gray-300 rounded-lg shadow-xl max-h-60 overflow-auto">
-          {searchable && <input type="search" value={searchText} onChange={event => setSearchText(event.target.value)} onClick={event => event.stopPropagation()} placeholder="Search Party Name or Code" className="sticky top-0 w-full border-b border-gray-200 bg-white px-4 py-2 text-black outline-none" />}
-          {visibleOptions.length
-            ? visibleOptions.map((option) => (
-              <div key={option.value} onClick={() => { onChange({ target: { name, value: option.value } }); setIsOpen(false); setSearchText('') }} className={`px-4 py-2 cursor-pointer text-black hover:bg-blue-100 ${String(value || '').toUpperCase() === String(option.value).toUpperCase() ? 'bg-blue-500 text-white' : 'bg-white'}`}>{option.label}</div>
-            ))
-            : <div className="px-4 py-2 text-gray-500">Party nahi mili</div>}
+    );
+  }
+
+  if (error || !data) {
+    return (
+      <div className="min-h-screen flex items-center justify-center p-4">
+        <div className="text-center bg-white p-6 rounded-lg shadow">
+          <p role="alert" className="text-red-700 mb-4">{error || 'Bilty data is unavailable.'}</p>
+          <button onClick={handleBackToList} className="px-4 py-2 bg-gray-600 text-white rounded-lg">← Back</button>
+        </div>
+      </div>
+    );
+  }
+
+  const total = computeTotal(data);
+  const basis = normalizePrintBasis(data);
+  const gstThroughVal = String(data.gst_through || '').trim().toUpperCase();
+
+  const BiltySheet = ({ copyLabel, copyTheme }) => (
+    <div className={`btc-bilty-page ${copyTheme}`}>
+      <div className="btc-bilty-frame">
+
+        {/* 1. HEADER */}
+        <div className="btc-header-row">
+          <div className="btc-logo-box">
+            {/* Accurate India Map Outline SVG + BTC */}
+            <svg viewBox="0 0 220 235" style={{ width: 'auto', height: '22.5mm' }} xmlns="http://www.w3.org/2000/svg" aria-label="BTC India Map Logo">
+              <path
+                d="M 40,14 L 56,9 L 70,16 L 84,21 L 92,31 L 88,43 L 82,48 L 93,59 L 92,71 L 102,78 L 117,82 L 145,89 L 146,83 L 150,74 L 153,83 L 155,87 L 173,86 L 172,78 L 190,70 L 210,76 L 197,86 L 193,97 L 189,108 L 182,117 L 179,124 L 175,111 L 169,115 L 168,108 L 176,101 L 168,99 L 159,96 L 158,90 L 149,88 L 152,99 L 152,113 L 149,124 L 140,125 L 137,134 L 125,142 L 114,153 L 107,161 L 99,167 L 92,178 L 93,187 L 91,204 L 90,208 L 86,216 L 79,219 L 74,224 L 65,211 L 63,201 L 56,189 L 49,170 L 46,158 L 42,144 L 41,128 L 42,118 L 39,116 L 37,124 L 26,131 L 19,125 L 15,119 L 29,115 L 18,111 L 11,107 L 29,103 L 24,94 L 20,85 L 43,69 L 50,60 L 54,50 L 54,42 L 50,32 L 47,26 Z"
+                fill="none"
+                stroke="#c8232c"
+                strokeWidth="2.8"
+                strokeLinejoin="round"
+                strokeLinecap="round"
+              />
+              <text
+                x="86"
+                y="128"
+                textAnchor="middle"
+                fill="#c8232c"
+                fontFamily="Arial, Helvetica, sans-serif"
+                fontSize="26"
+                fontWeight="900"
+                letterSpacing="0.5"
+              >
+                BTC
+              </text>
+            </svg>
+          </div>
+
+          <div className="btc-company-box">
+            <div className="btc-company-name">BHARAT TRANSPORT COMPANY</div>
+            <div className="btc-company-address">
+              <div>Head Office: Ward No. 17, Purana Falsa, Pilani Road, Rajgarh, Churu, Rajasthan, 331023</div>
+              <div>Email : btcpune01@gmail.com &nbsp;|&nbsp; Mob.: 9680264231, 6375717265</div>
+            </div>
+            <div className="btc-company-tax">
+              PAN No.: <strong>CMRPP0955N</strong> &nbsp; GST No.: <strong>08CMRPP0955N1Z5</strong>
+            </div>
+          </div>
+        </div>
+
+        {/* 2. SCHEDULE / COPY LABEL / CAUTION */}
+        <div className="btc-row-2">
+          <div className="btc-col-left btc-delay-box">
+            <div className="btc-delay-title">SCHEDULE OF DELAY COLLECTION CHARGE</div>
+            <div>
+              Delay collection charge after{' '}
+              <span className="btc-inline-val">{data.delay_days || '...........'}</span>{' '}
+              days from today@6/- per day Quintal on charged weight.
+            </div>
+          </div>
+
+          <div className="btc-col-mid btc-copy-risk-box">
+            <div className="btc-copy-type-box">{copyLabel}</div>
+            <div className="btc-risk-type-box">{data.risk_type || 'OWNER RISK'}</div>
+          </div>
+
+          <div className="btc-col-right btc-caution-box">
+            <div>
+              <strong>CAUTION :</strong>This consignment will not be detained, diverted, re-routed or re-booked without Consignee Bank&apos;s written permission will be delivered at the destination
+            </div>
+          </div>
+        </div>
+
+        {/* 3. NOTICE / INSURANCE / CN NO */}
+        <div className="btc-row-3">
+          <div className="btc-col-left btc-notice-box">
+            <div className="btc-notice-title">NOTICE</div>
+            <div>
+              The Consignment covered by this Lorry receipt shall be stored at the destination under the control of the Transport Operator and shall be delivered to or to the order of the Consignee Bank whose name&apos;s mentioned in the Lorry receipt. It will be under no circumstances be delivered to anyone without the written authority from the Consignee Bank or its order, endorsed on the Consignee Copy or on a separate letter of Authority.
+            </div>
+          </div>
+
+          <div className="btc-col-mid btc-insurance-box">
+            <div>
+              <div className="btc-ins-title">INSURANCE</div>
+              <div className="btc-ins-stmt">The consignor has stated that he has insured/not insured the consignment.</div>
+            </div>
+            <div className="btc-ins-fields">
+              <div className="btc-ins-row"><span>Company</span><span className="btc-val">{data.insurance_company || ''}</span></div>
+              <div className="btc-ins-row"><span>Policy No.</span><span className="btc-val">{data.policy_no || data.insurance_policy_no || ''}</span></div>
+              <div className="btc-ins-row"><span>Date</span><span className="btc-val">{data.insurance_date ? formatDate(data.insurance_date) : ''}</span></div>
+              <div className="btc-ins-row"><span>Amount</span><span className="btc-val">{Number(data.insurance_amount) > 0 ? data.insurance_amount : ''}</span></div>
+            </div>
+          </div>
+
+          <div className="btc-col-right btc-cn-right-box">
+            <div className="btc-issuing-box">
+              <div className="btc-issuing-title">Address of issuing office</div>
+              <div className="btc-val-center">{data.issuing_office || data.branch_address || ''}</div>
+            </div>
+            <div className="btc-cn-no-box">
+              <div className="btc-cn-no-title">CONSIGNMENT NOTE NO.</div>
+              <div className="btc-cn-no-val">{data.lr_no || ''}</div>
+              <div className="btc-cn-date-row">
+                <span>Date</span>
+                <span className="btc-val">{formatDate(data.lr_date)}</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* 4 & 5. CONSIGNOR / CONSIGNEE & ROUTE / LORRY */}
+        <div className="btc-party-section">
+          <div className="btc-party-left">
+            {/* Consignor */}
+            <div className="btc-consignor-block">
+              <div className="btc-party-top-line">
+                <span>Consignor&apos;s Full Name &amp; Address:</span>
+                <div className="btc-cust-code-wrap">
+                  <span>Customer Code :</span>
+                  <span className="btc-val">{data.consignor_code || data.customer_code_consignor || ''}</span>
+                </div>
+              </div>
+              <div className="btc-party-body">
+                <div className="btc-party-name">{data.consignor_name || ''}</div>
+                <div className="btc-party-addr">{data.consignor_address || ''}</div>
+              </div>
+              <div className="btc-party-bottom">
+                <div className="btc-party-bottom-row">
+                  <div className="btc-bottom-left">
+                    <span>Invoice No.</span>
+                    <span className="btc-val">{data.invoice_no || ''}</span>
+                  </div>
+                  <div className="btc-bottom-right" />
+                </div>
+                <div className="btc-party-bottom-row">
+                  <div className="btc-bottom-left">
+                    <span>Date</span>
+                    <span className="btc-val">{data.invoice_date ? formatDate(data.invoice_date) : ''}</span>
+                  </div>
+                  <div className="btc-bottom-right">
+                    <span>GST No.</span>
+                    <span className="btc-val">{data.consignor_gst || ''}</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Consignee */}
+            <div className="btc-consignee-block">
+              <div className="btc-party-top-line">
+                <span>Consignee/Bank&apos;s Full Name &amp; Address:</span>
+                <div className="btc-cust-code-wrap">
+                  <span>Customer Code :</span>
+                  <span className="btc-val">{data.consignee_code || data.customer_code_consignee || ''}</span>
+                </div>
+              </div>
+              <div className="btc-party-body">
+                <div className="btc-party-name">{data.consignee_name || ''}</div>
+                <div className="btc-party-addr">{data.consignee_address || ''}</div>
+              </div>
+              <div className="btc-party-bottom">
+                <div className="btc-party-bottom-row">
+                  <div className="btc-bottom-left">
+                    <span>Purchase Order No.</span>
+                    <span className="btc-val">{data.po_no || ''}</span>
+                  </div>
+                  <div className="btc-bottom-right" />
+                </div>
+                <div className="btc-party-bottom-row">
+                  <div className="btc-bottom-left">
+                    <span>Date</span>
+                    <span className="btc-val">{data.po_date ? formatDate(data.po_date) : ''}</span>
+                  </div>
+                  <div className="btc-bottom-right">
+                    <span>GST No.</span>
+                    <span className="btc-val">{data.consignee_gst || ''}</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div className="btc-party-right">
+            <div className="btc-route-box">
+              <div className="btc-route-line">
+                <span>From Code &amp; Name:</span>
+                <span className="btc-val btc-upper">{data.from_code ? `${data.from_code} - ` : ''}{data.from_name || ''}</span>
+              </div>
+              <div className="btc-route-line">
+                <span>To Code &amp; Name:</span>
+                <span className="btc-val btc-upper">{data.to_code ? `${data.to_code} - ` : ''}{data.to_name || ''}</span>
+              </div>
+              <div className="btc-delivery-box">
+                <div className="btc-tiny-row">
+                  <span>Delivery Type:</span>
+                  <span className="btc-val btc-upper">{data.delivery_type || 'DOOR DELIVERY'}</span>
+                </div>
+                <div className="btc-tiny-row">
+                  <span>Unloading Party Mob. No:</span>
+                  <span className="btc-val">{data.unloading_party_mobile || data.unloading_mobile || ''}</span>
+                </div>
+                <div className="btc-tiny-row">
+                  <span>Delivery Godown Address</span>
+                  <span className="btc-val btc-upper">{data.delivery_godown_address || data.godown_address || ''}</span>
+                </div>
+              </div>
+            </div>
+
+            <div className="btc-lorry-box">
+              <div className="btc-tiny-row">
+                <span>Lorry No.</span>
+                <span className="btc-val btc-upper">{data.lorry_no || data.vehicle_no || ''}</span>
+              </div>
+              <div className="btc-tiny-row">
+                <span>Phone No.</span>
+                <span className="btc-val">{data.driver_mobile || ''}</span>
+              </div>
+              <div>
+                <div>Unloading by Consignee/</div>
+                <div className="btc-tiny-row" style={{ marginTop: '1px' }}>
+                  <span>Pickup Address</span>
+                  <span className="btc-val btc-upper">{data.pickup_address || ''}</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* 6. MAIN GOODS & CHARGES TABLE */}
+        <div className="btc-main-table">
+          {/* Left 40% */}
+          <div className="btc-goods-left">
+            <div className="btc-pkg-header">
+              <div className="btc-pkg-col-1">
+                <div className="btc-col-title">No. of Packages</div>
+                <div className="btc-pkg-val">{data.no_of_packages || ''}</div>
+              </div>
+              <div className="btc-pkg-col-2">
+                <div className="btc-col-title">Method of Packing</div>
+                <div className="btc-pkg-val btc-upper">{data.method_of_packing || data.package_type || ''}</div>
+              </div>
+              <div className="btc-pkg-col-3">
+                <div className="btc-col-title">HSN Code</div>
+                <div className="btc-pkg-val">{data.hsn_code || ''}</div>
+              </div>
+            </div>
+
+            <div className="btc-desc-header">Description (Said to contain)</div>
+            <div className="btc-desc-body btc-upper">{data.description || data.material_desc || ''}</div>
+
+            <div className="btc-dim-header">Dimension Of Consignment (if Bulky/ODC)</div>
+            <div className="btc-dim-grid">
+              <div className="btc-dim-cell">
+                <span>Length</span>
+                <span className="btc-dim-val">{data.length || ''}</span>
+              </div>
+              <div className="btc-dim-cell">
+                <span>Width</span>
+                <span className="btc-dim-val">{data.width || ''}</span>
+              </div>
+              <div className="btc-dim-cell">
+                <span>Height</span>
+                <span className="btc-dim-val">{data.height || ''}</span>
+              </div>
+              <div className="btc-dim-cell">
+                <span>No.<br />Of<br />Pkgs.</span>
+                <span className="btc-dim-val">{data.no_of_pkgs_dimension || data.dim_packages || data.no_of_packages || ''}</span>
+              </div>
+              <div className="btc-dim-cell">
+                <span>Total<br />CFT/CMT</span>
+                <span className="btc-dim-val">{data.total_cft || data.total_cft_cmt || data.cft_cmt || ''}</span>
+              </div>
+            </div>
+
+            <div className="btc-eway-box">
+              <div className="btc-eway-top">
+                <span>Valid upto</span>
+                <span className="btc-val">{data.eway_valid_upto ? formatDate(data.eway_valid_upto) : ''}</span>
+              </div>
+              <div className="btc-eway-bottom">
+                <span>E WAY BILL No.:</span>
+                <span className="btc-val">{data.eway_bill_no || ''}</span>
+              </div>
+            </div>
+          </div>
+
+          {/* Middle 28% */}
+          <div className="btc-goods-mid">
+            <div className="btc-wt-rate-top">
+              <div className="btc-wt-actual">
+                <div className="btc-col-title">Actual Wt. in Kgs.</div>
+                <div className="btc-wt-val">{data.actual_weight || data.act_wt || data.actWt || ''}</div>
+              </div>
+              <div className="btc-wt-charged">
+                <div className="btc-col-title">Charged Wt. in Kgs.</div>
+                <div className="btc-wt-val">{data.charged_weight || data.chg_wt || data.chgWt || ''}</div>
+              </div>
+              <div className="btc-rate-fixed">
+                <div className="btc-col-title">Rate</div>
+                <div className="btc-col-title" style={{ marginTop: '2px' }}>Fixed</div>
+                <div className="btc-rate-val">{data.rate || data.freight_rate || ''}</div>
+              </div>
+            </div>
+
+            <div className="btc-distance-row">
+              <div className="btc-distance-left">
+                <span>Distance</span>
+                <span className="btc-val" style={{ textAlign: 'right' }}>{data.distance_kms || data.distance || ''}</span>
+                <span>Kms.</span>
+              </div>
+              <div className="btc-distance-right" />
+            </div>
+
+            <div className="btc-marks-paid-box">
+              <div className="btc-private-marks">
+                <div className="btc-col-title" style={{ textAlign: 'center', marginBottom: '2px' }}>Private Marks</div>
+                <div className="btc-marks-val btc-upper">{data.private_marks || ''}</div>
+              </div>
+
+              <div className="btc-paid-specify">
+                <div className="btc-paid-title">
+                  In case of Paid<br />
+                  Consignment/Advance Payment<br />
+                  Specify
+                </div>
+                <div className="btc-paid-rows">
+                  <div className="btc-paid-row"><span>M.R.No. :</span><span className="btc-val">{data.rv_no || data.mr_no || (includeMR ? 'MR' : '')}</span></div>
+                  <div className="btc-paid-row"><span>Date :</span><span className="btc-val">{data.rv_dt || (data.mr_date ? formatDate(data.mr_date) : '')}</span></div>
+                  <div className="btc-paid-row"><span>Amount :</span><span className="btc-val">{includeMR && mrData.amount ? `Rs.${mrData.amount}` : (data.rv_am || (Number(data.mr_amount) > 0 ? `Rs.${data.mr_amount}` : ''))}</span></div>
+                  {includeMR && (
+                    <div className="btc-mr-inline">
+                      {mrData.party_name && <div>Party: {mrData.party_name}</div>}
+                      <div>Mode: {mrData.payment_mode}{mrData.remarks ? ` (${mrData.remarks})` : ''}</div>
+                    </div>
+                  )}
+                </div>
+                <div className="btc-load-type btc-upper">
+                  <div style={{ textAlign: 'center' }}>LOAD TYPE</div>
+                  <div>{data.load_type || 'FULL LOAD'}</div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Right 32%: CHARGES TABLE (ONLY Rs., ALL BOXES EQUAL SIZE) */}
+          <div className="btc-charges-col">
+            <div className="btc-charge-header">
+              <div className="btc-charge-lbl" style={{ fontSize: '7.4pt' }}>CHARGES</div>
+              <div className="btc-charge-amt-head">
+                <div className="btc-charge-amt-top">Amount</div>
+                <div className="btc-charge-amt-sub">
+                  <div className="btc-charge-rs-head">Rs.</div>
+                </div>
+              </div>
+            </div>
+
+            <div className="btc-charge-row">
+              <div className="btc-charge-lbl">FREIGHT</div>
+              <div className="btc-charge-rs">{formatRs(data.freight)}</div>
+            </div>
+            <div className="btc-charge-row">
+              <div className="btc-charge-lbl">A.O.C. %</div>
+              <div className="btc-charge-rs">{formatRs(data.aoc_amount || data.aoc_percent)}</div>
+            </div>
+            <div className="btc-charge-row">
+              <div className="btc-charge-lbl">EOV CHARGES</div>
+              <div className="btc-charge-rs">{formatRs(data.eov_charges)}</div>
+            </div>
+            <div className="btc-charge-row">
+              <div className="btc-charge-lbl">COVER CHARGES</div>
+              <div className="btc-charge-rs">{formatRs(data.cover_charges)}</div>
+            </div>
+            <div className="btc-charge-row">
+              <div className="btc-charge-lbl btc-small-lbl">MATERIAL<br />MGMT CH</div>
+              <div className="btc-charge-rs">{formatRs(data.material_mgmt_ch || data.material_charges)}</div>
+            </div>
+            <div className="btc-charge-row">
+              <div className="btc-charge-lbl btc-small-lbl">COLLECTION<br />CHARGES</div>
+              <div className="btc-charge-rs">{formatRs(data.collection_charges)}</div>
+            </div>
+            <div className="btc-charge-row">
+              <div className="btc-charge-lbl btc-small-lbl">DOOR DLY<br />CHARGES</div>
+              <div className="btc-charge-rs">{formatRs(data.door_dly_charges)}</div>
+            </div>
+            <div className="btc-charge-row">
+              <div className="btc-charge-lbl btc-small-lbl">WITH PASS/CC<br />ATTACH CH.</div>
+              <div className="btc-charge-rs">{formatRs(data.pass_cc_charges || data.with_pass_charges)}</div>
+            </div>
+            <div className="btc-charge-row">
+              <div className="btc-charge-lbl">ENROUTE<br />CHARGES</div>
+              <div className="btc-charge-rs">{formatRs(data.enroute_charges)}</div>
+            </div>
+          </div>
+        </div>
+
+        {/* 7. SUMMARY: WORDS / DECLARED VALUE / GRAND TOTAL */}
+        <div className="btc-summary-section">
+          <div className="btc-summary-left">
+            <div className="btc-words-row">
+              <span>To Pay/Paid/TBB Amount Rs. (in words)</span>
+              <span className="btc-words-val">{amountInWordsText(total)}</span>
+              <span className="btc-tbb-tag">
+                {basis === 'TO_PAY' ? 'TO PAY' : basis === 'PAID' ? 'PAID' : 'TBB'}
+              </span>
+            </div>
+
+            <div className="btc-declared-box">
+              <div className="btc-tiny-row">
+                <span>Declared value of goods: Rs.</span>
+                <span className="btc-val">{Number(data.declared_value) > 0 ? data.declared_value : ''}</span>
+              </div>
+              <div>
+                Basis of Booking:{' '}
+                <span className={`btc-basis-opt ${basis === 'TO_PAY' ? 'active' : ''}`}>(1) To Pay</span>{' '}
+                <span className={`btc-basis-opt ${basis === 'PAID' ? 'active' : ''}`}>(3) Paid</span>{' '}
+                <span className={`btc-basis-opt ${basis === 'TO_BE_BILLED' ? 'active' : ''}`}>(2) To be</span>
+              </div>
+              <div className="btc-tiny-row">
+                <span>Billed at with M/s</span>
+                <span className="btc-val btc-upper">{data.billed_at || data.basis_party || ''}</span>
+              </div>
+            </div>
+          </div>
+
+          <div className="btc-summary-right">
+            <div className="btc-summary-charge-row">
+              <div className="btc-charge-lbl btc-small-lbl">STATISTICAL<br />CHARGES</div>
+              <div className="btc-charge-rs">{formatRs(data.statistical_charges)}</div>
+            </div>
+            <div className="btc-summary-misc-row">
+              <div className="btc-charge-lbl">MISC.<br />CHARGES</div>
+              <div className="btc-charge-rs">{formatRs(data.misc_charges)}</div>
+            </div>
+            <div className="btc-summary-total-row">
+              <div className="btc-charge-lbl" style={{ fontSize: '7.2pt' }}>GRAND TOTAL</div>
+              <div className="btc-charge-rs btc-total-val">{formatRs(total)}</div>
+            </div>
+          </div>
+        </div>
+
+        {/* 8. FOOTER (COMPACT HEIGHT) */}
+        <div className="btc-footer-section">
+          <div className="btc-footer-left">
+            <div className="btc-gst-through">
+              GST Through :{' '}
+              <span className={`btc-gst-opt ${gstThroughVal.includes('CONSIGNOR') ? 'active' : ''}`}>CONSIGNOR</span>/
+              <span className={`btc-gst-opt ${gstThroughVal.includes('CONSIGNEE') ? 'active' : ''}`}>CONSIGNEE</span>/
+              <span className={`btc-gst-opt ${gstThroughVal.includes('NBT') ? 'active' : ''}`}>NBT.C</span>:
+              {data.gst_through && !['CONSIGNOR', 'CONSIGNEE', 'NBT.C'].some(k => gstThroughVal.includes(k))
+                ? ` ${data.gst_through}`
+                : ''}
+            </div>
+            <div className="btc-cheque-note">
+              • Payment should be made only<br />
+              &nbsp;&nbsp;through A/c Payee Cheque / D D. /in<br />
+              &nbsp;&nbsp;favour of
+            </div>
+          </div>
+
+          <div className="btc-footer-right">
+            <div className="btc-footer-company">Bharat Transport Company</div>
+            <div className="btc-footer-sign">Signature of Booking Official</div>
+          </div>
+        </div>
+
+      </div>
+    </div>
+  );
+
+  return (
+    <div className="bg-gray-100 min-h-screen p-4 btc-print-root">
+      <style>{`
+        .btc-print-root {
+          -webkit-print-color-adjust: exact !important;
+          print-color-adjust: exact !important;
+        }
+
+        .btc-bilty-page {
+          width: 210mm;
+          height: 296mm;
+          background: #ffffff;
+          margin: 0 auto 24px;
+          padding: 14mm 11mm;
+          box-sizing: border-box;
+          box-shadow: 0 6px 24px rgba(0, 0, 0, 0.16);
+          font-family: Arial, Helvetica, sans-serif;
+          color: #111111;
+          page-break-after: always;
+          overflow: hidden;
+          -webkit-print-color-adjust: exact !important;
+          print-color-adjust: exact !important;
+        }
+
+        /* COPY-WISE BACKGROUND COLORS */
+        .btc-copy-consignor {
+          background-color: #ffffff !important;
+        }
+        .btc-copy-consignee {
+          background-color: #f5dfe4 !important; /* Maroon tint */
+        }
+        .btc-copy-consignee .btc-copy-type-box {
+          color: #7b112c !important;
+        }
+        .btc-copy-lorry {
+          background-color: #fde2e2 !important; /* Red tint */
+        }
+        .btc-copy-lorry .btc-copy-type-box {
+          color: #b91c1c !important;
+        }
+        .btc-copy-ho {
+          background-color: #e6f0fc !important; /* Light Blue tint */
+        }
+        .btc-copy-ho .btc-copy-type-box {
+          color: #1d4ed8 !important;
+        }
+
+        .btc-bilty-page:last-child {
+          page-break-after: auto;
+        }
+
+        .btc-bilty-frame {
+          width: 100%;
+          height: 100%;
+          border: 1.4px solid #1a1a1a;
+          display: flex;
+          flex-direction: column;
+          box-sizing: border-box;
+          overflow: hidden;
+          background: transparent;
+        }
+
+        .btc-val {
+          font-weight: 700;
+          color: #000000;
+          font-size: 7.8pt;
+          word-break: break-word;
+        }
+
+        .btc-upper {
+          text-transform: uppercase;
+        }
+
+        /* 1. HEADER */
+        .btc-header-row {
+          display: flex;
+          border-bottom: 1.2px solid #1a1a1a;
+          height: 25mm;
+          flex-shrink: 0;
+        }
+
+        .btc-logo-box {
+          width: 22.5%;
+          border-right: 1.2px solid #1a1a1a;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          padding: 2px;
+        }
+
+        .btc-company-box {
+          width: 77.5%;
+          padding: 3px 7px 2px;
+          display: flex;
+          flex-direction: column;
+          justify-content: space-between;
+        }
+
+        .btc-company-name {
+          color: #c8232c;
+          font-size: 18.5pt;
+          font-weight: 700;
+          text-align: center;
+          letter-spacing: 0.4px;
+          line-height: 1.1;
+        }
+
+        .btc-company-address {
+          font-size: 8.3pt;
+          line-height: 1.3;
+          color: #111111;
+          padding-left: 3px;
+        }
+
+        .btc-company-tax {
+          font-size: 8.4pt;
+          text-align: right;
+          line-height: 1.15;
+        }
+
+        .btc-company-tax strong {
+          font-size: 9pt;
+        }
+
+        /* 2. ROW 2 */
+        .btc-row-2 {
+          display: flex;
+          border-bottom: 1.2px solid #1a1a1a;
+          height: 13.5mm;
+          flex-shrink: 0;
+        }
+
+        .btc-col-left {
+          width: 31.3%;
+          border-right: 1.2px solid #1a1a1a;
+        }
+
+        .btc-col-mid {
+          width: 36.7%;
+          border-right: 1.2px solid #1a1a1a;
+        }
+
+        .btc-col-right {
+          width: 32%;
+        }
+
+        .btc-delay-box {
+          padding: 2px 4px;
+          font-size: 6.9pt;
+          line-height: 1.18;
+          display: flex;
+          flex-direction: column;
+          justify-content: center;
+        }
+
+        .btc-delay-title {
+          font-weight: 700;
+          text-align: center;
+          font-size: 7.2pt;
+          margin-bottom: 2px;
+        }
+
+        .btc-inline-val {
+          font-weight: 700;
+        }
+
+        .btc-copy-risk-box {
+          display: flex;
+          flex-direction: column;
+        }
+
+        .btc-copy-type-box {
+          flex: 1;
+          border-bottom: 1.2px solid #1a1a1a;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          color: #c8232c;
+          font-weight: 700;
+          font-size: 10pt;
+        }
+
+        .btc-risk-type-box {
+          height: 5.5mm;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          font-weight: 700;
+          font-size: 8pt;
+        }
+
+        .btc-caution-box {
+          padding: 2px 4px;
+          font-size: 6.7pt;
+          line-height: 1.18;
+          display: flex;
+          align-items: center;
+        }
+
+        /* 3. ROW 3 */
+        .btc-row-3 {
+          display: flex;
+          border-bottom: 1.2px solid #1a1a1a;
+          height: 34.5mm;
+          flex-shrink: 0;
+        }
+
+        .btc-notice-box {
+          padding: 4px 5px;
+          color: #c8232c;
+          font-size: 6.8pt;
+          line-height: 1.18;
+        }
+
+        .btc-notice-title {
+          text-align: center;
+          font-weight: 700;
+          font-size: 8.5pt;
+          margin-bottom: 2px;
+        }
+
+        .btc-insurance-box {
+          padding: 4px 5px;
+          font-size: 7.4pt;
+          line-height: 1.2;
+          display: flex;
+          flex-direction: column;
+          justify-content: space-between;
+        }
+
+        .btc-ins-title {
+          text-align: center;
+          font-weight: 700;
+          font-size: 7.5pt;
+        }
+
+        .btc-ins-stmt {
+          font-weight: 700;
+          font-size: 7pt;
+          line-height: 1.15;
+        }
+
+        .btc-ins-fields {
+          display: flex;
+          flex-direction: column;
+          gap: 2px;
+        }
+
+        .btc-ins-row {
+          display: flex;
+          align-items: center;
+          gap: 5px;
+          font-weight: 700;
+          font-size: 7.3pt;
+        }
+
+        .btc-ins-row > span:first-child {
+          width: 52px;
+          flex-shrink: 0;
+        }
+
+        .btc-cn-right-box {
+          display: flex;
+          flex-direction: column;
+        }
+
+        .btc-issuing-box {
+          height: 13mm;
+          border-bottom: 1.2px solid #1a1a1a;
+          padding: 2px 4px;
+          display: flex;
+          flex-direction: column;
+          justify-content: space-between;
+        }
+
+        .btc-issuing-title {
+          text-align: center;
+          font-weight: 700;
+          font-size: 7.4pt;
+        }
+
+        .btc-val-center {
+          text-align: center;
+          font-size: 7.4pt;
+          font-weight: 700;
+          line-height: 1.15;
+        }
+
+        .btc-cn-no-box {
+          flex: 1;
+          padding: 3px 5px;
+          display: flex;
+          flex-direction: column;
+          justify-content: space-between;
+        }
+
+        .btc-cn-no-title {
+          color: #c8232c;
+          font-weight: 700;
+          font-size: 9pt;
+          text-align: center;
+        }
+
+        .btc-cn-no-val {
+          text-align: center;
+          font-size: 12pt;
+          font-weight: 700;
+          color: #c8232c;
+        }
+
+        .btc-cn-date-row {
+          display: flex;
+          align-items: center;
+          gap: 6px;
+          font-weight: 700;
+          font-size: 7.8pt;
+        }
+
+        /* 4 & 5. CONSIGNOR & CONSIGNEE */
+        .btc-party-section {
+          display: flex;
+          border-bottom: 1.2px solid #1a1a1a;
+          flex-shrink: 0;
+        }
+
+        .btc-party-left {
+          width: 68%;
+          border-right: 1.2px solid #1a1a1a;
+          display: flex;
+          flex-direction: column;
+        }
+
+        .btc-party-right {
+          width: 32%;
+          display: flex;
+          flex-direction: column;
+        }
+
+        .btc-consignor-block,
+        .btc-consignee-block {
+          height: 27.5mm;
+          padding: 2px 5px;
+          display: flex;
+          flex-direction: column;
+          justify-content: space-between;
+          box-sizing: border-box;
+        }
+
+        .btc-consignor-block {
+          border-bottom: 1.2px solid #1a1a1a;
+        }
+
+        .btc-party-top-line {
+          display: flex;
+          justify-content: space-between;
+          align-items: center;
+          font-size: 7.4pt;
+          font-weight: 700;
+        }
+
+        .btc-cust-code-wrap {
+          width: 44%;
+          display: flex;
+          align-items: center;
+          gap: 4px;
+        }
+
+        .btc-party-body {
+          flex: 1;
+          padding: 1px 0;
+          overflow: hidden;
+        }
+
+        .btc-party-name {
+          font-size: 8.5pt;
+          font-weight: 700;
+          text-transform: uppercase;
+          line-height: 1.15;
+        }
+
+        .btc-party-addr {
+          font-size: 7.5pt;
+          line-height: 1.15;
+          color: #111;
+        }
+
+        .btc-party-bottom {
+          display: flex;
+          flex-direction: column;
+          gap: 1px;
+          font-size: 7.3pt;
+          font-weight: 700;
+        }
+
+        .btc-party-bottom-row {
+          display: flex;
+          justify-content: space-between;
+          align-items: center;
+        }
+
+        .btc-bottom-left {
+          width: 55%;
+          display: flex;
+          align-items: center;
+          gap: 5px;
+        }
+
+        .btc-bottom-right {
+          width: 44%;
+          display: flex;
+          align-items: center;
+          gap: 5px;
+        }
+
+        .btc-route-box {
+          height: 27.5mm;
+          border-bottom: 1.2px solid #1a1a1a;
+          display: flex;
+          flex-direction: column;
+          box-sizing: border-box;
+        }
+
+        .btc-route-line {
+          height: 6mm;
+          border-bottom: 1.2px solid #1a1a1a;
+          padding: 1px 4px;
+          display: flex;
+          align-items: center;
+          gap: 4px;
+          font-size: 7.2pt;
+          font-weight: 700;
+          overflow: hidden;
+        }
+
+        .btc-delivery-box {
+          flex: 1;
+          padding: 2px 4px;
+          display: flex;
+          flex-direction: column;
+          justify-content: space-between;
+          font-size: 7pt;
+          font-weight: 700;
+        }
+
+        .btc-lorry-box {
+          height: 27.5mm;
+          padding: 2px 4px;
+          display: flex;
+          flex-direction: column;
+          justify-content: space-between;
+          font-size: 7.1pt;
+          font-weight: 700;
+          box-sizing: border-box;
+        }
+
+        .btc-tiny-row {
+          display: flex;
+          align-items: center;
+          gap: 4px;
+          flex-wrap: wrap;
+        }
+
+        /* 6. MAIN GOODS & CHARGES TABLE */
+        .btc-main-table {
+          display: flex;
+          border-bottom: 1.2px solid #1a1a1a;
+          height: 95mm;
+          flex-shrink: 0;
+        }
+
+        .btc-goods-left {
+          width: 40%;
+          border-right: 1.2px solid #1a1a1a;
+          display: flex;
+          flex-direction: column;
+        }
+
+        .btc-pkg-header {
+          display: flex;
+          height: 15mm;
+          border-bottom: 1.2px solid #1a1a1a;
+        }
+
+        .btc-pkg-col-1 {
+          width: 30%;
+          border-right: 1.2px solid #1a1a1a;
+          padding: 2px;
+          display: flex;
+          flex-direction: column;
+          justify-content: space-between;
+          text-align: center;
+        }
+
+        .btc-pkg-col-2 {
+          width: 42%;
+          border-right: 1.2px solid #1a1a1a;
+          padding: 2px;
+          display: flex;
+          flex-direction: column;
+          justify-content: space-between;
+          text-align: center;
+        }
+
+        .btc-pkg-col-3 {
+          width: 28%;
+          padding: 2px;
+          display: flex;
+          flex-direction: column;
+          justify-content: space-between;
+          text-align: center;
+        }
+
+        .btc-col-title {
+          font-size: 7.2pt;
+          font-weight: 700;
+          line-height: 1.15;
+        }
+
+        .btc-pkg-val {
+          font-size: 8.5pt;
+          font-weight: 700;
+          margin-bottom: 2px;
+        }
+
+        .btc-desc-header {
+          height: 5mm;
+          border-bottom: 1.2px solid #1a1a1a;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          font-size: 7.3pt;
+          font-weight: 700;
+        }
+
+        .btc-desc-body {
+          flex: 1;
+          border-bottom: 1.2px solid #1a1a1a;
+          padding: 3px 4px;
+          font-size: 8.2pt;
+          font-weight: 600;
+          line-height: 1.25;
+          overflow: hidden;
+        }
+
+        .btc-dim-header {
+          height: 6.5mm;
+          border-bottom: 1.2px solid #1a1a1a;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          font-size: 7.3pt;
+          font-weight: 700;
+        }
+
+        .btc-dim-grid {
+          display: flex;
+          height: 16mm;
+          border-bottom: 1.2px solid #1a1a1a;
+        }
+
+        .btc-dim-cell {
+          flex: 1;
+          border-right: 1.2px solid #1a1a1a;
+          padding: 2px 1px;
+          display: flex;
+          flex-direction: column;
+          justify-content: space-between;
+          text-align: center;
+          font-size: 6.8pt;
+          font-weight: 700;
+          line-height: 1.1;
+        }
+
+        .btc-dim-cell:last-child {
+          border-right: none;
+          flex: 1.18;
+        }
+
+        .btc-dim-val {
+          font-size: 7.8pt;
+          font-weight: 700;
+        }
+
+        .btc-eway-box {
+          height: 12.5mm;
+          padding: 2px 4px;
+          display: flex;
+          flex-direction: column;
+          justify-content: space-between;
+          font-size: 7.2pt;
+          font-weight: 700;
+        }
+
+        .btc-eway-top {
+          display: flex;
+          justify-content: flex-end;
+          align-items: center;
+          gap: 6px;
+        }
+
+        .btc-eway-bottom {
+          display: flex;
+          align-items: center;
+          gap: 5px;
+        }
+
+        /* Middle 28% */
+        .btc-goods-mid {
+          width: 28%;
+          border-right: 1.2px solid #1a1a1a;
+          display: flex;
+          flex-direction: column;
+        }
+
+        .btc-wt-rate-top {
+          display: flex;
+          height: 27.33mm;
+          border-bottom: 1.2px solid #1a1a1a;
+        }
+
+        .btc-wt-actual {
+          width: 40%;
+          border-right: 1.2px solid #1a1a1a;
+          padding: 2px;
+          display: flex;
+          flex-direction: column;
+          justify-content: space-between;
+          text-align: center;
+        }
+
+        .btc-wt-charged {
+          width: 40%;
+          border-right: 1.2px solid #1a1a1a;
+          padding: 2px;
+          display: flex;
+          flex-direction: column;
+          justify-content: space-between;
+          text-align: center;
+        }
+
+        .btc-rate-fixed {
+          width: 20%;
+          padding: 2px 1px;
+          display: flex;
+          flex-direction: column;
+          justify-content: space-between;
+          text-align: center;
+        }
+
+        .btc-wt-val {
+          font-size: 8.5pt;
+          font-weight: 700;
+          margin-bottom: 5px;
+        }
+
+        .btc-rate-val {
+          font-size: 7.3pt;
+          font-weight: 700;
+          margin-bottom: 3px;
+        }
+
+        .btc-distance-row {
+          display: flex;
+          height: 9.67mm;
+          border-bottom: 1.2px solid #1a1a1a;
+        }
+
+        .btc-distance-left {
+          width: 80%;
+          border-right: 1.2px solid #1a1a1a;
+          padding: 1px 4px;
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          font-size: 7.2pt;
+          font-weight: 700;
+        }
+
+        .btc-distance-right {
+          width: 20%;
+        }
+
+        .btc-marks-paid-box {
+          flex: 1;
+          display: flex;
+        }
+
+        .btc-private-marks {
+          width: 40%;
+          border-right: 1.2px solid #1a1a1a;
+          padding: 2px 3px;
+          display: flex;
+          flex-direction: column;
+        }
+
+        .btc-marks-val {
+          font-size: 7.6pt;
+          font-weight: 600;
+          white-space: pre-wrap;
+        }
+
+        .btc-paid-specify {
+          width: 60%;
+          padding: 2px 3px;
+          display: flex;
+          flex-direction: column;
+          justify-content: space-between;
+          font-size: 6.6pt;
+          line-height: 1.15;
+        }
+
+        .btc-paid-title {
+          font-weight: 600;
+          font-size: 6.4pt;
+        }
+
+        .btc-paid-rows {
+          display: flex;
+          flex-direction: column;
+          gap: 2px;
+        }
+
+        .btc-paid-row {
+          display: flex;
+          align-items: center;
+          gap: 3px;
+          font-weight: 700;
+          font-size: 7pt;
+        }
+
+        .btc-mr-inline {
+          font-size: 6.4pt;
+          color: #166534;
+          font-weight: 700;
+          line-height: 1.1;
+          border-top: 1px dashed #86efac;
+          padding-top: 1px;
+        }
+
+        .btc-load-type {
+          font-weight: 700;
+          font-size: 7pt;
+        }
+
+        /* Right 32%: Charges (ONLY Rs., EQUAL ROW HEIGHT) */
+        .btc-charges-col {
+          width: 32%;
+          display: flex;
+          flex-direction: column;
+        }
+
+        .btc-charge-header {
+          height: 8mm;
+          border-bottom: 1.2px solid #1a1a1a;
+          display: flex;
+          flex-shrink: 0;
+        }
+
+        .btc-charge-lbl {
+          width: 47%;
+          border-right: 1.2px solid #1a1a1a;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          text-align: center;
+          font-size: 7pt;
+          font-weight: 700;
+          line-height: 1.05;
+          padding: 0 2px;
+        }
+
+        .btc-small-lbl {
+          font-size: 6.2pt !important;
+          line-height: 1.02 !important;
+        }
+
+        .btc-charge-amt-head {
+          width: 53%;
+          display: flex;
+          flex-direction: column;
+        }
+
+        .btc-charge-amt-top {
+          height: 50%;
+          border-bottom: 1px solid #1a1a1a;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          font-size: 7.2pt;
+          font-weight: 700;
+        }
+
+        .btc-charge-amt-sub {
+          height: 50%;
+          display: flex;
+        }
+
+        .btc-charge-rs-head {
+          width: 100%;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          font-size: 7pt;
+          font-weight: 700;
+        }
+
+        .btc-charge-row {
+          display: flex;
+          border-bottom: 1.2px solid #1a1a1a;
+          flex: 1;
+          align-items: stretch;
+        }
+
+        .btc-charge-row:last-child {
+          border-bottom: none;
+        }
+
+        .btc-charge-rs {
+          width: 53%;
+          display: flex;
+          align-items: center;
+          justify-content: flex-end;
+          padding: 0 6px;
+          font-size: 8.5pt;
+          font-weight: 700;
+        }
+
+        /* 7. SUMMARY */
+        .btc-summary-section {
+          display: flex;
+          border-bottom: 1.2px solid #1a1a1a;
+          height: 25mm;
+          flex-shrink: 0;
+        }
+
+        .btc-summary-left {
+          width: 68%;
+          border-right: 1.2px solid #1a1a1a;
+          display: flex;
+          flex-direction: column;
+        }
+
+        .btc-words-row {
+          height: 8.33mm;
+          border-bottom: 1.2px solid #1a1a1a;
+          padding: 1px 5px;
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: 5px;
+          font-size: 7.2pt;
+          font-weight: 700;
+        }
+
+        .btc-words-val {
+          flex: 1;
+          font-size: 7.4pt;
+          font-weight: 700;
+          overflow: hidden;
+          white-space: nowrap;
+          text-overflow: ellipsis;
+        }
+
+        .btc-tbb-tag {
+          font-weight: 700;
+          font-size: 7.5pt;
+          white-space: nowrap;
+        }
+
+        .btc-declared-box {
+          flex: 1;
+          padding: 2px 5px;
+          display: flex;
+          flex-direction: column;
+          justify-content: space-around;
+          font-size: 7.4pt;
+          font-weight: 700;
+        }
+
+        .btc-basis-opt {
+          padding: 0 3px;
+          border-radius: 2px;
+        }
+
+        .btc-basis-opt.active {
+          border: 1.2px solid #c8232c;
+          color: #c8232c;
+          font-weight: 900;
+        }
+
+        .btc-summary-right {
+          width: 32%;
+          display: flex;
+          flex-direction: column;
+        }
+
+        .btc-summary-charge-row,
+        .btc-summary-misc-row {
+          display: flex;
+          flex: 1;
+          border-bottom: 1.2px solid #1a1a1a;
+        }
+
+        .btc-summary-total-row {
+          display: flex;
+          flex: 1;
+        }
+
+        .btc-total-val {
+          font-size: 9pt !important;
+          font-weight: 900 !important;
+        }
+
+        /* 8. FOOTER (COMPACT) */
+        .btc-footer-section {
+          display: flex;
+          height: 20mm;
+          flex-shrink: 0;
+        }
+
+        .btc-footer-left {
+          width: 68%;
+          border-right: 1.2px solid #1a1a1a;
+          padding: 3px 5px;
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: 8px;
+        }
+
+        .btc-gst-through {
+          font-size: 7.5pt;
+          font-weight: 700;
+          width: 55%;
+        }
+
+        .btc-gst-opt {
+          padding: 0 2px;
+        }
+
+        .btc-gst-opt.active {
+          border: 1.2px solid #c8232c;
+          color: #c8232c;
+          border-radius: 2px;
+        }
+
+        .btc-cheque-note {
+          width: 45%;
+          color: #c8232c;
+          font-size: 6.9pt;
+          line-height: 1.25;
+          font-weight: 500;
+        }
+
+        .btc-footer-right {
+          width: 32%;
+          padding: 3px 6px;
+          display: flex;
+          flex-direction: column;
+          justify-content: space-between;
+          align-items: center;
+          text-align: center;
+        }
+
+        .btc-footer-company {
+          color: #c8232c;
+          font-size: 9.8pt;
+          font-weight: 700;
+        }
+
+        .btc-footer-sign {
+          font-size: 7.5pt;
+          font-weight: 700;
+        }
+
+        @page {
+          size: A4 portrait;
+          margin: 0;
+        }
+
+        @media print {
+          html,
+          body,
+          .btc-print-root {
+            background: #ffffff !important;
+            padding: 0 !important;
+            margin: 0 !important;
+          }
+
+          .no-print {
+            display: none !important;
+          }
+
+          .btc-print-area {
+            max-width: none !important;
+            margin: 0 !important;
+            padding: 0 !important;
+          }
+
+          .btc-bilty-page {
+            margin: 0 !important;
+            box-shadow: none !important;
+            width: 210mm !important;
+            height: 296mm !important;
+          }
+        }
+      `}</style>
+
+      <div className="no-print bg-white p-4 mb-4 rounded shadow flex flex-wrap gap-4 items-center justify-center sticky top-0 z-50">
+        <label className="flex items-center gap-2 cursor-pointer font-bold text-sm">
+          <input type="checkbox" checked={copies.CONSIGNOR_COPY} onChange={(e) => setCopies({ ...copies, CONSIGNOR_COPY: e.target.checked })} /> CONSIGNOR
+        </label>
+        <label className="flex items-center gap-2 cursor-pointer font-bold text-sm">
+          <input type="checkbox" checked={copies.CONSIGNEE_COPY} onChange={(e) => setCopies({ ...copies, CONSIGNEE_COPY: e.target.checked })} /> CONSIGNEE
+        </label>
+        <label className="flex items-center gap-2 cursor-pointer font-bold text-sm">
+          <input type="checkbox" checked={copies.LORRY_COPY} onChange={(e) => setCopies({ ...copies, LORRY_COPY: e.target.checked })} /> LORRY COPY
+        </label>
+        <label className="flex items-center gap-2 cursor-pointer font-bold text-sm">
+          <input type="checkbox" checked={copies.HO_COPY} onChange={(e) => setCopies({ ...copies, HO_COPY: e.target.checked })} /> HO COPY
+        </label>
+        <div className="border-l pl-4 flex items-center gap-2">
+          <label className="flex items-center gap-2 cursor-pointer font-bold text-blue-700 text-sm">
+            <input type="checkbox" checked={includeMR} onChange={(e) => setIncludeMR(e.target.checked)} /> Include MR (Money Receipt)
+          </label>
+        </div>
+        <button onClick={handlePrint} className="bg-gray-800 text-white px-4 py-2 rounded hover:bg-gray-700 font-bold text-sm">SAVE & PRINT</button>
+        <button onClick={handleWhatsAppShare} disabled={sending} className="bg-green-600 text-white px-4 py-2 rounded hover:bg-green-700 font-bold text-sm disabled:opacity-60">
+          {sending ? 'PDF Ban Rahi Hai...' : 'WhatsApp Send - PDF'}
+        </button>
+        <button onClick={handleBackToList} className="bg-blue-600 text-white px-4 py-2 rounded hover:bg-blue-700 font-bold text-sm">Back to List</button>
+      </div>
+
+      {includeMR && (
+        <div className="no-print bg-yellow-50 border-2 border-yellow-400 p-4 mb-4 rounded max-w-4xl mx-auto">
+          <h3 className="font-bold text-lg mb-3 text-yellow-800 border-b border-yellow-300 pb-2">Money Receipt (MR) Details - Fill before printing/sending</h3>
+          <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+            <input type="text" placeholder="Party Name" value={mrData.party_name} onChange={(e) => setMrData({ ...mrData, party_name: e.target.value })} className="border border-gray-300 p-2 rounded font-bold" />
+            <input type="number" placeholder="Amount (Rs.)" value={mrData.amount} onChange={(e) => setMrData({ ...mrData, amount: e.target.value })} className="border border-gray-300 p-2 rounded font-bold" />
+            <select value={mrData.payment_mode} onChange={(e) => setMrData({ ...mrData, payment_mode: e.target.value })} className="border border-gray-300 p-2 rounded font-bold">
+              <option value="Cash">Cash</option>
+              <option value="UPI">UPI</option>
+              <option value="Bank Transfer">Bank Transfer</option>
+              <option value="Cheque">Cheque</option>
+            </select>
+            <input type="text" placeholder="Remarks (e.g., Advance)" value={mrData.remarks} onChange={(e) => setMrData({ ...mrData, remarks: e.target.value })} className="border border-gray-300 p-2 rounded font-bold" />
+          </div>
         </div>
       )}
-    </div>
-  )
-}
 
-const formatINR = (num) => {
-  const n = parseFloat(num || 0)
-  return `₹${n.toLocaleString('en-IN', { minimumFractionDigits: 0, maximumFractionDigits: 0 })}/-`
-}
-
-const numberToWords = (num) => {
-  if (!num || num === 0) return 'Zero Only'
-  const ones = ['', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven', 'Twelve', 'Thirteen', 'Fourteen', 'Fifteen', 'Sixteen', 'Seventeen', 'Eighteen', 'Nineteen']
-  const tens = ['', '', 'Twenty', 'Thirty', 'Forty', 'Fifty', 'Sixty', 'Seventy', 'Eighty', 'Ninety']
-  const convert = (n) => {
-    if (n < 20) return ones[n]
-    if (n < 100) return tens[Math.floor(n / 10)] + (n % 10 ? ' ' + ones[n % 10] : '')
-    if (n < 1000) return ones[Math.floor(n / 100)] + ' Hundred' + (n % 100 ? ' and ' + convert(n % 100) : '')
-    if (n < 100000) return convert(Math.floor(n / 1000)) + ' Thousand' + (n % 1000 ? ' ' + convert(n % 1000) : '')
-    if (n < 10000000) return convert(Math.floor(n / 100000)) + ' Lakh' + (n % 100000 ? ' ' + convert(n % 100000) : '')
-    return convert(Math.floor(n / 10000000)) + ' Crore' + (n % 10000000 ? ' ' + convert(n % 10000000) : '')
-  }
-  const rupees = Math.floor(num)
-  const paise = Math.round((num - rupees) * 100)
-  let result = 'Rupees ' + convert(rupees)
-  if (paise > 0) result += ' and ' + convert(paise) + ' Paise'
-  return result + ' Only'
-}
-
-const preferStoredMeasurement = (primary, legacy) => {
-  const primaryNumber = Number(primary)
-  const legacyNumber = Number(legacy)
-  if (primary !== null && primary !== undefined && primary !== '' && primaryNumber !== 0) return primary
-  if (legacy !== null && legacy !== undefined && legacy !== '' && legacyNumber !== 0) return legacy
-  return primary ?? legacy ?? ''
-}
-
-const toInputNumber = (val) => {
-  if (val === null || val === undefined || val === '' || Number(val) === 0) return ''
-  return val
-}
-
-const LAST_BILTY_BRANCH_KEY = 'btc_last_bilty_branch'
-const PARTY_CACHE_KEY = 'btc_party_cache_v1'
-
-const UPPERCASE_FIELDS = new Set([
-  'lr_no', 'branch_code', 'from_name', 'to_code', 'to_name',
-  'delivery_type', 'delivery_godown_address', 'pickup_address',
-  'consignor_name', 'consignor_address', 'consignor_gst', 'customer_code_consignor',
-  'consignee_name', 'consignee_address', 'consignee_gst', 'customer_code_consignee',
-  'invoice_no', 'po_no',
-  'vehicle_no', 'lorry_no', 'driver_name',
-  'method_of_packing', 'package_type', 'hsn_code', 'description',
-  'private_marks', 'mr_no', 'load_type', 'eway_bill_no',
-  'bill_to_party', 'billed_at_type', 'billed_at', 'gst_through',
-  'third_party_name', 'third_party_gstin', 'third_party_gst', 'third_party_address',
-  'insurance_company', 'insurance_policy_no'
-])
-
-const NUMERIC_FIELDS = new Set([
-  'no_of_packages', 'actual_weight', 'charged_weight', 'rate', 'distance',
-  'length', 'width', 'height', 'no_of_pkgs_dimension', 'total_cft_cmt',
-  'mr_amount', 'freight', 'aoc_amount', 'eov_charges', 'cover_charges',
-  'material_mgmt_ch', 'collection_charges', 'door_dly_charges', 'pass_cc_charges',
-  'enroute_charges', 'statistical_charges', 'misc_charges', 'declared_value', 'insurance_amount'
-])
-
-function readPartyCache() {
-  try {
-    const raw = JSON.parse(localStorage.getItem(PARTY_CACHE_KEY) || '[]')
-    return Array.isArray(raw) ? raw : []
-  } catch {
-    return []
-  }
-}
-
-function writePartyCache(list) {
-  try {
-    localStorage.setItem(PARTY_CACHE_KEY, JSON.stringify(list))
-  } catch {}
-}
-
-function computeNextPartyCode(list, extraCodes = []) {
-  let maxNum = 0
-  const check = (code) => {
-    const m = String(code || '').match(/(\d+)\s*$/)
-    if (m) {
-      const n = parseInt(m[1], 10)
-      if (n > maxNum) maxNum = n
-    }
-  }
-  list.forEach(c => check(c.customer_code))
-  extraCodes.forEach(check)
-  return `CUST-${String(maxNum + 1).padStart(3, '0')}`
-}
-
-function canonicalBranchCode(value) {
-  const code = String(value || '').trim().toUpperCase()
-  return ({ PUN: 'PUNE', MUM: 'MUMBAI', DEL: 'DLH', AHM: 'AHMD' })[code] || code
-}
-
-function nextBiltyNo(last) {
-  const s = String(last || '')
-  const m = s.match(/(\d+)\s*$/)
-  if (!m) return 'BTC-13079'
-  const prefix = s.slice(0, s.length - m[1].length)
-  return `${prefix}${String(Number(m[1]) + 1).padStart(m[1].length, '0')}`
-}
-function biltyNum(v) {
-  const m = String(v || '').match(/(\d+)\s*$/)
-  return m ? Number(m[1]) : 0
-}
-function branchFallbackLast(branchCode, branchSlugValue) {
-  const key = String(branchCode || branchSlugValue || '').trim().toUpperCase()
-  if (key === 'AHMD' || key === 'AHMEDABAD' || key === 'AHM') return 'BTC-13078'
-  return null
-}
-
-function normalizeBasis(v) {
-  const s = String(v || '').trim().toUpperCase().replace(/[\s_-]+/g, '_')
-  if (s === 'TO_PAY' || s === 'TOPAY' || s === 'TO_PAY_BASIS' || s === '1') return 'TO_PAY'
-  if (s === 'TO_BE_BILLED' || s === 'TO_BE' || s === 'TBB' || s === 'TO_BEBILLED' || s === '2' || s === 'TO_BE_BILL' || s === 'BILLED') return 'TO_BE_BILLED'
-  if (s === 'PAID' || s === '3' || s === 'PAYMENT_PAID' || s === 'CLEARED') return 'PAID'
-  return s || ''
-}
-function basisToPaymentStatus(basis) {
-  const b = normalizeBasis(basis)
-  if (b === 'PAID') return 'paid'
-  if (b === 'TO_BE_BILLED') return 'to_be_billed'
-  if (b === 'TO_PAY') return 'to_pay'
-  return ''
-}
-const BASIS_OPTIONS = [
-  { value: '', label: 'Select Basis' },
-  { value: 'TO_PAY', label: '(1) TO PAY' },
-  { value: 'TO_BE_BILLED', label: '(2) TO BE BILLED (TBB)' },
-  { value: 'PAID', label: '(3) PAID' },
-]
-
-const DROP_BEFORE_SAVE = [
-  'booking_basis', 'basis_booking', 'total', 'amount', 'total_amount', 'branch',
-  'from_code', 'aoc_percent', 'act_wt', 'chg_wt', 'package_count',
-  'l', 'w', 'h', 'total_cft', 'cft_cmt',
-  'id', 'created_at', 'updated_at', 'branch_name',
-  'consignor_select', 'consignee_select'
-]
-
-function missingColumnFromError(err) {
-  const msg = String(err?.response?.data?.error || err?.message || '')
-  const m = msg.match(/column\s+"([^"]+)"\s+of relation/i) || msg.match(/column\s+"([^"]+)"\s+does not exist/i) || msg.match(/column\s+([a-z_0-9]+)\s+does not exist/i)
-  return m ? m[1] : null
-}
-
-export default function BiltyEntry({ branchMode = false, branchCode: branchSlug, id: idProp, biltyId: biltyIdProp }) {
-  const navigate = useNavigate()
-  const params = useParams()
-  const id = idProp || biltyIdProp || params.id
-  const branchSlugValue = branchSlug || params.branchCode || params.branchSlug
-  const branchPath = (path) => branchMode ? `/branch/${encodeURIComponent(branchSlugValue)}/${path}` : `/${path}`
-  const [branchCode, setBranchCode] = useState('')
-  const [branchName, setBranchName] = useState('')
-  const [branchId, setBranchId] = useState(null)
-  const [loading, setLoading] = useState(false)
-  const [numberLoading, setNumberLoading] = useState(true)
-  const lrGenerationRequest = useRef(0)
-  const [isLrEditable, setIsLrEditable] = useState(false)
-  const [mrActive, setMrActive] = useState(false)
-  const [customers, setCustomers] = useState([])
-
-  const [formData, setFormData] = useState({
-    lr_no: '', lr_date: formatDateForInput(new Date()), branch_code: '', from_name: '', to_code: '', to_name: '',
-    delivery_type: 'DOOR DELIVERY', unloading_party_mobile: '', delivery_godown_address: '', pickup_address: '',
-    consignor_name: '', consignor_address: '', consignor_gst: '', consignor_mobile: '', customer_code_consignor: '',
-    consignee_name: '', consignee_address: '', consignee_gst: '', consignee_mobile: '', customer_code_consignee: '',
-    invoice_no: '', invoice_date: '', po_no: '', po_date: '',
-    vehicle_no: '', lorry_no: '', driver_name: '', driver_mobile: '',
-    no_of_packages: '', method_of_packing: '', package_type: '', hsn_code: '', description: '', actual_weight: '', charged_weight: '', rate: '', distance: '',
-    length: '', width: '', height: '', no_of_pkgs_dimension: '', total_cft_cmt: '',
-    private_marks: '', mr_no: '', mr_date: '', mr_amount: '', load_type: 'PART LOAD',
-    freight: '', aoc_amount: '', eov_charges: '', cover_charges: '', material_mgmt_ch: '',
-    collection_charges: '', door_dly_charges: '', pass_cc_charges: '', enroute_charges: '',
-    statistical_charges: '', misc_charges: '', grand_total: 0,
-    eway_bill_no: '', eway_valid_upto: '',
-    declared_value: '', basis_of_booking: '', bill_to_party: '', billed_at_type: '', billed_at: '', gst_through: '', amount_in_words: '',
-    third_party_name: '', third_party_gstin: '', third_party_gst: '', third_party_address: '',
-    insurance_status: 'Not Insured', insurance_company: '', insurance_policy_no: '', insurance_date: '', insurance_amount: '',
-    created_by: localStorage.getItem('user') ? JSON.parse(localStorage.getItem('user')).username || 'Admin' : 'Admin'
-  })
-
-  useEffect(() => {
-    if (!branchMode) return
-    let active = true
-    try {
-      const sessionBranch = JSON.parse(localStorage.getItem('branch_session') || 'null')?.branch
-      const loadBranch = async () => {
-        let branch = sessionBranch?.url_slug === branchSlugValue ? sessionBranch : null
-        if (!branch?.id || !branch?.branch_code) {
-          const response = await api.get(`/branches/slug/${encodeURIComponent(branchSlugValue)}`)
-          branch = response.data?.branch
-        }
-        if (!active || !branch?.id || !branch?.branch_code) throw new Error('The selected branch could not be loaded.')
-        setBranchId(Number(branch.id))
-        setBranchCode(String(branch.branch_code).toUpperCase())
-        setBranchName(String(branch.branch_name || branch.name || '').toUpperCase())
-        setFormData(previous => ({ ...previous, branch_id: Number(branch.id), branch_code: String(branch.branch_code).toUpperCase() }))
-        try { localStorage.setItem(LAST_BILTY_BRANCH_KEY, branch.branch_code) } catch (error) { console.warn('Unable to remember the assigned Bilty branch:', error) }
-      }
-      loadBranch().catch(error => {
-        if (active) { console.error('Unable to load the branch for Bilty entry:', error); toast.error('Unable to load the selected branch.') }
-      })
-    } catch (error) {
-      console.error('Unable to load the branch code for Bilty entry:', error)
-      toast.error('Unable to load the branch assigned to this session.')
-    }
-    return () => { active = false }
-  }, [branchMode, branchSlugValue])
-
-  useEffect(() => {
-    if (branchMode || id) return undefined
-    let active = true
-    api.get('/branches/public')
-      .then(response => {
-        const branches = response.data?.data
-        if (!Array.isArray(branches)) throw new Error('The server returned an invalid branch list.')
-        let user = {}
-        try { user = JSON.parse(localStorage.getItem('user') || '{}') } catch (error) { console.warn('Unable to read the current user branch preference:', error) }
-        const userBranchId = String(user.branch_id || user.branchId || '')
-        const userBranchCode = canonicalBranchCode(user.branch_code || user.branchCode || '')
-        const lastBranch = localStorage.getItem(LAST_BILTY_BRANCH_KEY) || ''
-        const findByCode = code => branches.find(branch =>
-          canonicalBranchCode(branch.branch_code) === canonicalBranchCode(code) ||
-          String(branch.id) === String(code) ||
-          String(branch.url_slug || '').toLowerCase() === String(code).toLowerCase()
-        )
-        const selectedBranch = branches.find(branch => userBranchId && String(branch.id) === userBranchId)
-          || (userBranchCode ? findByCode(userBranchCode) : null)
-          || (lastBranch ? findByCode(lastBranch) : null)
-        if (!active || !selectedBranch) return
-        const code = String(selectedBranch.branch_code).toUpperCase()
-        setBranchId(Number(selectedBranch.id))
-        setBranchCode(code)
-        setBranchName(String(selectedBranch.branch_name || selectedBranch.name || '').toUpperCase())
-        setFormData(previous => ({ ...previous, branch_id: Number(selectedBranch.id), branch_code: code }))
-        localStorage.setItem(LAST_BILTY_BRANCH_KEY, code)
-      })
-      .catch(error => { if (active) console.warn('Unable to initialize the Bilty branch selection:', error) })
-    return () => { active = false }
-  }, [branchMode, id])
-
-  useEffect(() => {
-    fetchCustomers()
-    if (!id) return
-    setNumberLoading(true)
-    biltyAPI.getById(id)
-      .then(({ data }) => {
-        if (!data || !data.id) throw new Error('The server returned invalid Bilty details')
-        const { from_code: _fromCode, aoc_percent: _aocPercent, ...savedData } = data
-        const billToParty = String(savedData.bill_to_party || savedData.billed_at_type || '').toUpperCase()
-        const total = ['freight', 'aoc_amount', 'eov_charges', 'cover_charges', 'material_mgmt_ch', 'collection_charges', 'door_dly_charges', 'pass_cc_charges', 'enroute_charges', 'statistical_charges', 'misc_charges'].reduce((sum, field) => sum + (parseFloat(savedData[field]) || 0), 0)
-        setFormData(previous => ({
-          ...previous,
-          ...savedData,
-          from_name: String(savedData.from_name || '').toUpperCase(),
-          to_code: String(savedData.to_code || '').toUpperCase(),
-          to_name: String(savedData.to_name || '').toUpperCase(),
-          delivery_type: String(savedData.delivery_type || 'DOOR DELIVERY').toUpperCase(),
-          load_type: String(savedData.load_type || 'PART LOAD').toUpperCase(),
-          consignor_name: String(savedData.consignor_name || '').toUpperCase(),
-          consignor_address: String(savedData.consignor_address || '').toUpperCase(),
-          consignor_gst: String(savedData.consignor_gst || '').toUpperCase(),
-          customer_code_consignor: String(savedData.customer_code_consignor || '').toUpperCase(),
-          consignee_name: String(savedData.consignee_name || '').toUpperCase(),
-          consignee_address: String(savedData.consignee_address || '').toUpperCase(),
-          consignee_gst: String(savedData.consignee_gst || '').toUpperCase(),
-          customer_code_consignee: String(savedData.customer_code_consignee || '').toUpperCase(),
-          vehicle_no: String(savedData.vehicle_no || savedData.lorry_no || '').toUpperCase(),
-          lorry_no: String(savedData.vehicle_no || savedData.lorry_no || '').toUpperCase(),
-          description: String(savedData.description || '').toUpperCase(),
-          actual_weight: toInputNumber(preferStoredMeasurement(savedData.actual_weight, savedData.act_wt)),
-          charged_weight: toInputNumber(preferStoredMeasurement(savedData.charged_weight, savedData.chg_wt)),
-          no_of_packages: toInputNumber(preferStoredMeasurement(savedData.no_of_packages, savedData.package_count)),
-          rate: toInputNumber(savedData.rate),
-          distance: toInputNumber(savedData.distance),
-          length: toInputNumber(preferStoredMeasurement(savedData.length, savedData.l)),
-          width: toInputNumber(preferStoredMeasurement(savedData.width, savedData.w)),
-          height: toInputNumber(preferStoredMeasurement(savedData.height, savedData.h)),
-          no_of_pkgs_dimension: toInputNumber(savedData.no_of_pkgs_dimension),
-          method_of_packing: String(savedData.method_of_packing || savedData.package_type || '').toUpperCase(),
-          package_type: String(savedData.package_type || savedData.method_of_packing || '').toUpperCase(),
-          total_cft_cmt: toInputNumber(preferStoredMeasurement(savedData.total_cft_cmt, savedData.total_cft ?? savedData.cft_cmt)),
-          freight: toInputNumber(savedData.freight),
-          aoc_amount: toInputNumber(savedData.aoc_amount),
-          eov_charges: toInputNumber(savedData.eov_charges),
-          cover_charges: toInputNumber(savedData.cover_charges),
-          material_mgmt_ch: toInputNumber(savedData.material_mgmt_ch),
-          collection_charges: toInputNumber(savedData.collection_charges),
-          door_dly_charges: toInputNumber(savedData.door_dly_charges),
-          pass_cc_charges: toInputNumber(savedData.pass_cc_charges),
-          enroute_charges: toInputNumber(savedData.enroute_charges),
-          statistical_charges: toInputNumber(savedData.statistical_charges),
-          misc_charges: toInputNumber(savedData.misc_charges),
-          declared_value: toInputNumber(savedData.declared_value),
-          mr_amount: toInputNumber(savedData.mr_amount),
-          insurance_amount: toInputNumber(savedData.insurance_amount),
-          lr_date: savedData.lr_date ? formatDateForInput(savedData.lr_date) : previous.lr_date,
-          invoice_date: savedData.invoice_date ? formatDateForInput(savedData.invoice_date) : '',
-          po_date: savedData.po_date ? formatDateForInput(savedData.po_date) : '',
-          mr_date: savedData.mr_date ? formatDateForInput(savedData.mr_date) : '',
-          insurance_date: savedData.insurance_date ? formatDateForInput(savedData.insurance_date) : '',
-          eway_valid_upto: savedData.eway_valid_upto ? formatDateForInput(savedData.eway_valid_upto) : '',
-          bill_to_party: billToParty,
-          gst_through: String(savedData.gst_through || '').toUpperCase(),
-          basis_of_booking: normalizeBasis(savedData.basis_of_booking || savedData.basis_booking || savedData.payment_status || savedData.payment_type || (billToParty === 'PAID' ? 'PAID' : '')),
-          third_party_name: String(savedData.third_party_name || '').toUpperCase(),
-          third_party_gstin: String(savedData.third_party_gstin || savedData.third_party_gst || '').toUpperCase(),
-          third_party_gst: String(savedData.third_party_gstin || savedData.third_party_gst || '').toUpperCase(),
-          third_party_address: String(savedData.third_party_address || '').toUpperCase(),
-          grand_total: total,
-          amount_in_words: numberToWords(total)
-        }))
-        setBranchId(Number(data.branch_id) || null)
-        setBranchCode(String(data.branch_code || '').toUpperCase())
-        setBranchName(String(data.branch_name || data.branch_code || '').toUpperCase())
-        setIsLrEditable(true)
-        setMrActive(Boolean(data.mr_active))
-      })
-      .catch(err => { console.error('Failed to load Bilty:', err); toast.error(err.response?.data?.error || 'Failed to load Bilty') })
-      .finally(() => setNumberLoading(false))
-  }, [id])
-
-  useEffect(() => {
-    if (id) return
-    if (!branchCode) { setNumberLoading(false); setFormData(previous => ({ ...previous, lr_no: '' })); return }
-    generateLRNo(branchCode)
-  }, [id, branchCode])
-
-  const fetchCustomers = async () => {
-    const cached = readPartyCache()
-    try {
-      const res = await customerAPI.getAll()
-      const data = Array.isArray(res.data) ? res.data : res.data?.data
-      if (!Array.isArray(data)) throw new Error('Customer API returned an invalid response')
-      const apiCustomers = data.map(customer => {
-        const cid = customer.id ?? customer.customer_id
-        const customerCode = String(customer.customer_code || customer.party_code || customer.code || '').trim().toUpperCase()
-        return {
-          ...customer,
-          id: cid,
-          customer_name: String(customer.customer_name || customer.party_name || customer.name || '').trim().toUpperCase(),
-          customer_code: customerCode || (cid ? `CUST-${String(cid).padStart(3, '0')}` : ''),
-          address: String(customer.address || customer.party_address || '').trim().toUpperCase(),
-          mobile: String(customer.mobile || customer.phone || '').trim(),
-          gst_no: String(customer.gst_no || customer.gst || customer.party_gst || '').trim().toUpperCase()
-        }
-      })
-      // Merge cached parties (keeping cached customer_code if API lacked one)
-      const merged = [...apiCustomers]
-      cached.forEach(cp => {
-        const matchIdx = merged.findIndex(ap => ap.customer_name === cp.customer_name && cp.customer_name)
-        if (matchIdx >= 0) {
-          if (!merged[matchIdx].customer_code && cp.customer_code) merged[matchIdx].customer_code = cp.customer_code
-          if (!merged[matchIdx].address && cp.address) merged[matchIdx].address = cp.address
-          if (!merged[matchIdx].mobile && cp.mobile) merged[matchIdx].mobile = cp.mobile
-          if (!merged[matchIdx].gst_no && cp.gst_no) merged[matchIdx].gst_no = cp.gst_no
-        } else if (cp.customer_name) {
-          merged.push(cp)
-        }
-      })
-      setCustomers(merged)
-    } catch (err) {
-      console.error('Failed to load customers:', err)
-      setCustomers(cached)
-    }
-  }
-
-  const generateLRNo = async (selectedBranch = branchCode) => {
-    const requestId = ++lrGenerationRequest.current
-    if (!selectedBranch) { setNumberLoading(false); setFormData(prev => ({ ...prev, lr_no: '' })); return }
-    setNumberLoading(true)
-    setFormData(prev => ({ ...prev, lr_no: '' }))
-    const fallbackLast = branchMode ? branchFallbackLast(selectedBranch, branchSlugValue) : null
-    const fallbackNext = fallbackLast ? nextBiltyNo(fallbackLast) : null
-    try {
-      const response = await biltyAPI.getNextNumber({ branch: selectedBranch })
-      let nextLrNo = response.data?.lr_no || response.data?.data?.lr_no
-      if (!nextLrNo) throw new Error('invalid')
-      if (branchMode && fallbackNext && biltyNum(nextLrNo) < biltyNum(fallbackNext)) {
-        nextLrNo = fallbackNext
-      }
-      if (branchMode) {
-        try {
-          const savedKey = `btc_last_bilty_${String(branchSlugValue || selectedBranch).toLowerCase()}`
-          const savedLast = localStorage.getItem(savedKey)
-          if (savedLast && biltyNum(nextLrNo) <= biltyNum(savedLast)) {
-            nextLrNo = nextBiltyNo(savedLast)
-          }
-          if (fallbackNext && biltyNum(nextLrNo) < biltyNum(fallbackNext)) nextLrNo = fallbackNext
-        } catch (e) {}
-      }
-      if (requestId !== lrGenerationRequest.current) return
-      setFormData(prev => ({ ...prev, lr_no: String(nextLrNo).toUpperCase() }))
-      if (response.data?.branch_id) setBranchId(Number(response.data.branch_id))
-      setIsLrEditable(Boolean(response.data?.fallback))
-    } catch (err) {
-      if (requestId !== lrGenerationRequest.current) return
-      console.warn('Unable to query the branch LR series; save will request a database-generated number:', err)
-      if (branchMode && fallbackNext) {
-        setFormData(prev => ({ ...prev, lr_no: String(fallbackNext).toUpperCase() }))
-        setIsLrEditable(false)
-      } else {
-        setFormData(prev => ({ ...prev, lr_no: '' }))
-        setIsLrEditable(true)
-      }
-    } finally { if (requestId === lrGenerationRequest.current) setNumberLoading(false) }
-  }
-
-  const fillPartyFields = (type, customer) => {
-    setFormData(prev => ({
-      ...prev,
-      [`${type}_name`]: String(customer.customer_name || customer.party_name || customer.name || '').toUpperCase(),
-      [`${type}_address`]: String(customer.address || customer.party_address || '').toUpperCase(),
-      [`${type}_mobile`]: customer.mobile || customer.phone || '',
-      [`${type}_gst`]: String(customer.gst_no || customer.gst || customer.party_gst || '').toUpperCase(),
-      [`customer_code_${type}`]: String(customer.customer_code || customer.party_code || customer.code || '').toUpperCase()
-    }))
-  }
-
-  const handleNumericFocus = (e) => {
-    const { name, value } = e.target
-    if (value === '0' || value === '0.00' || Number(value) === 0) {
-      setFormData(prev => ({ ...prev, [name]: '' }))
-    }
-  }
-
-  const handleChange = (e) => {
-    const { name, value } = e.target
-    let nextValue = value
-
-    if (UPPERCASE_FIELDS.has(name)) {
-      nextValue = String(value).toUpperCase()
-    } else if (NUMERIC_FIELDS.includes(name)) {
-      // Remove accidental leading zero like 0500 -> 500
-      nextValue = String(value).replace(/^0+(?=\d)/, '')
-    }
-
-    setFormData(prev => {
-      const newData = { ...prev, [name]: nextValue }
-      if (name === 'vehicle_no' || name === 'lorry_no') { newData.vehicle_no = nextValue; newData.lorry_no = nextValue }
-      if (name === 'method_of_packing' || name === 'package_type') { newData.method_of_packing = nextValue; newData.package_type = nextValue }
-
-      // Auto-fill if typed Party Name matches a saved party
-      if (name === 'consignor_name' || name === 'consignee_name') {
-        const type = name === 'consignor_name' ? 'consignor' : 'consignee'
-        const cleanTyped = nextValue.trim()
-        const matched = customers.find(c => c.customer_name && c.customer_name === cleanTyped)
-        if (matched) {
-          newData[`${type}_address`] = matched.address || newData[`${type}_address`]
-          newData[`${type}_mobile`] = matched.mobile || newData[`${type}_mobile`]
-          newData[`${type}_gst`] = matched.gst_no || newData[`${type}_gst`]
-          newData[`customer_code_${type}`] = matched.customer_code || newData[`customer_code_${type}`]
-        }
-      }
-
-      // Auto-fill if typed Customer Code matches a saved party
-      if (name === 'customer_code_consignor' || name === 'customer_code_consignee') {
-        const type = name === 'customer_code_consignor' ? 'consignor' : 'consignee'
-        const cleanCode = nextValue.trim()
-        const matched = customers.find(c => c.customer_code && c.customer_code === cleanCode)
-        if (matched) {
-          newData[`${type}_name`] = matched.customer_name || ''
-          newData[`${type}_address`] = matched.address || ''
-          newData[`${type}_mobile`] = matched.mobile || ''
-          newData[`${type}_gst`] = matched.gst_no || ''
-        }
-      }
-
-      if (name === 'charged_weight' || name === 'rate') {
-        const w = parseFloat(name === 'charged_weight' ? nextValue : prev.charged_weight) || 0
-        const r = parseFloat(name === 'rate' ? nextValue : prev.rate) || 0
-        const prevAutoFreight = (parseFloat(prev.charged_weight) || 0) * (parseFloat(prev.rate) || 0)
-        if ((parseFloat(prev.freight) || 0) === 0 || (parseFloat(prev.freight) || 0) === prevAutoFreight) {
-          newData.freight = w * r > 0 ? w * r : ''
-        }
-      }
-
-      if (['length', 'width', 'height', 'no_of_pkgs_dimension'].includes(name)) {
-        const l = parseFloat(name === 'length' ? nextValue : prev.length) || 0
-        const w = parseFloat(name === 'width' ? nextValue : prev.width) || 0
-        const h = parseFloat(name === 'height' ? nextValue : prev.height) || 0
-        const qty = parseFloat(name === 'no_of_pkgs_dimension' ? nextValue : prev.no_of_pkgs_dimension) || 0
-        const cft = l * w * h * qty
-        newData.total_cft_cmt = cft > 0 ? cft : ''
-      }
-
-      const chargeFields = ['freight', 'aoc_amount', 'eov_charges', 'cover_charges', 'material_mgmt_ch', 'collection_charges', 'door_dly_charges', 'pass_cc_charges', 'enroute_charges', 'statistical_charges', 'misc_charges']
-      if (chargeFields.includes(name) || name === 'charged_weight' || name === 'rate') {
-        const total = chargeFields.reduce((sum, field) => sum + (parseFloat(newData[field]) || 0), 0)
-        newData.grand_total = total
-        newData.amount_in_words = numberToWords(total)
-      }
-      return newData
-    })
-  }
-
-  // Auto-generate Party Code when user finishes typing a new Party Name
-  const handlePartyBlur = (type) => {
-    setFormData(prev => {
-      const nameVal = String(prev[`${type}_name`] || '').trim().toUpperCase()
-      if (!nameVal) return prev
-      const existing = customers.find(c => c.customer_name === nameVal)
-      if (existing) {
-        return {
-          ...prev,
-          [`${type}_address`]: prev[`${type}_address`] || existing.address || '',
-          [`${type}_mobile`]: prev[`${type}_mobile`] || existing.mobile || '',
-          [`${type}_gst`]: prev[`${type}_gst`] || existing.gst_no || '',
-          [`customer_code_${type}`]: prev[`customer_code_${type}`] || existing.customer_code || ''
-        }
-      }
-      if (!prev[`customer_code_${type}`]) {
-        const otherCode = type === 'consignor' ? prev.customer_code_consignee : prev.customer_code_consignor
-        const newCode = computeNextPartyCode(customers, [otherCode])
-        return { ...prev, [`customer_code_${type}`]: newCode }
-      }
-      return prev
-    })
-  }
-
-  const handleBasisChange = (e) => {
-    const basis = normalizeBasis(e.target.value)
-    setFormData(prev => {
-      const next = { ...prev, basis_of_booking: basis, payment_status: basisToPaymentStatus(basis), payment_type: basis }
-      if (basis === 'PAID') {
-        next.bill_to_party = 'PAID'
-        next.billed_at_type = 'PAID'
-        next.billed_at = 'PAID'
-        next.gst_through = prev.gst_through || 'PAID'
-      } else if (prev.bill_to_party === 'PAID' && basis !== 'PAID') {
-        next.bill_to_party = ''
-        next.billed_at_type = ''
-        next.billed_at = ''
-      }
-      return next
-    })
-  }
-
-  const handleCustomerSelect = (type, customerId) => {
-    const customer = customers.find(c => String(c.id) === String(customerId))
-    if (customer) {
-      fillPartyFields(type, customer)
-    }
-  }
-
-  const handleBranchSelect = (type, branch) => {
-    const upperCode = String(branch.code || '').toUpperCase()
-    const upperName = String(branch.name || '').toUpperCase()
-    if (type === 'branch') {
-      setBranchCode(upperCode)
-      setBranchName(upperName)
-      setBranchId(Number(branch.id) || null)
-      if (branch.id) { try { localStorage.setItem(LAST_BILTY_BRANCH_KEY, upperCode) } catch (error) { console.warn('Unable to remember the last selected Bilty branch:', error) } }
-    }
-    setFormData(prev => {
-      const next = { ...prev, [`${type}_code`]: upperCode }
-      if (type === 'branch' && branch.id) next.branch_id = Number(branch.id)
-      if (type === 'from' || type === 'to') next[`${type}_name`] = upperName
-      return next
-    })
-  }
-
-  const savePartyIfNew = async (name, mobile, address, gst, code) => {
-    const cleanName = String(name || '').trim().toUpperCase()
-    if (!cleanName) return
-    const cleanMobile = String(mobile || '').trim()
-    const cleanAddress = String(address || '').trim().toUpperCase()
-    const cleanGst = String(gst || '').trim().toUpperCase()
-    const cleanCode = String(code || '').trim().toUpperCase() || computeNextPartyCode(customers)
-
-    const newPartyObj = {
-      id: `LOCAL-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-      customer_name: cleanName,
-      customer_code: cleanCode,
-      mobile: cleanMobile,
-      address: cleanAddress,
-      gst_no: cleanGst
-    }
-
-    // Always update local cache & state so next bilty auto-fills immediately
-    const cacheList = readPartyCache()
-    const idx = cacheList.findIndex(c => c.customer_name === cleanName || (cleanCode && c.customer_code === cleanCode))
-    if (idx >= 0) {
-      cacheList[idx] = { ...cacheList[idx], ...newPartyObj, id: cacheList[idx].id }
-    } else {
-      cacheList.push(newPartyObj)
-    }
-    writePartyCache(cacheList)
-
-    setCustomers(prev => {
-      const pIdx = prev.findIndex(c => c.customer_name === cleanName || (cleanGst && c.gst_no === cleanGst))
-      if (pIdx >= 0) return prev
-      return [...prev, newPartyObj]
-    })
-
-    const existsInServer = customers.some(c => {
-      if (String(c.id || '').startsWith('LOCAL-')) return false
-      const cName = String(c.customer_name || c.name || '').trim().toUpperCase()
-      const cMobile = String(c.mobile || c.phone || '').trim()
-      const cGst = String(c.gst_no || c.gst || c.party_gst || '').trim().toUpperCase()
-      if (cleanGst && cGst && cGst === cleanGst) return true
-      if (cleanMobile && cMobile && cMobile === cleanMobile && cName === cleanName) return true
-      if (cName === cleanName) return true
-      return false
-    })
-    if (existsInServer) return
-
-    try {
-      const payload = {
-        customer_name: cleanName, party_name: cleanName, name: cleanName,
-        customer_code: cleanCode, party_code: cleanCode, code: cleanCode,
-        mobile: cleanMobile, phone: cleanMobile,
-        address: cleanAddress, party_address: cleanAddress,
-        gst_no: cleanGst, gst: cleanGst, party_gst: cleanGst
-      }
-      if (customerAPI.create) await customerAPI.create(payload)
-      else await api.post('/customers', payload)
-    } catch (err) {
-      console.warn('Party auto-save skip:', err?.response?.data?.error || err.message)
-    }
-  }
-
-  const handleSubmit = async (e) => {
-    e.preventDefault()
-    if (loading) return
-    if (!branchCode || (!branchMode && !branchId)) { toast.error('Bilty save karne se pehle branch select karo'); return }
-    if (!formData.consignor_name || !formData.consignee_name) { toast.error('Consignor और Consignee का नाम required है'); return }
-    if (formData.bill_to_party === 'THIRD PARTY' && !formData.third_party_name.trim()) { toast.error('Third Party Name is required'); return }
-    if (formData.bill_to_party === 'THIRD PARTY' && formData.third_party_gstin && !/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][A-Z0-9]Z[A-Z0-9]$/i.test(formData.third_party_gstin.trim())) { toast.error('Enter a valid GSTIN for the Third Party'); return }
-    setLoading(true)
-    let submitPayload = null
-    try {
-      const consignorCodeFinal = String(formData.customer_code_consignor || '').trim().toUpperCase() || computeNextPartyCode(customers, [formData.customer_code_consignee])
-      const consigneeCodeFinal = String(formData.customer_code_consignee || '').trim().toUpperCase() || computeNextPartyCode(customers, [consignorCodeFinal])
-
-      const normalizedBasis = normalizeBasis(formData.basis_of_booking)
-      const paymentStatus = basisToPaymentStatus(normalizedBasis) || (formData.bill_to_party === 'PAID' ? 'paid' : '')
-      const effectiveBillTo = normalizedBasis === 'PAID' ? 'PAID' : String(formData.bill_to_party || '').toUpperCase()
-      const billedAt = effectiveBillTo === 'CONSIGNOR'
-        ? String(formData.consignor_name || '').toUpperCase()
-        : effectiveBillTo === 'CONSIGNEE'
-        ? String(formData.consignee_name || '').toUpperCase()
-        : effectiveBillTo === 'THIRD PARTY'
-        ? String(formData.third_party_name || '').toUpperCase()
-        : effectiveBillTo === 'PAID'
-        ? 'PAID'
-        : ''
-
-      const { from_code: _fromCode, aoc_percent: _aocPercent, ...payloadData } = formData
-      const computedTotal = ['freight', 'aoc_amount', 'eov_charges', 'cover_charges', 'material_mgmt_ch', 'collection_charges', 'door_dly_charges', 'pass_cc_charges', 'enroute_charges', 'statistical_charges', 'misc_charges'].reduce((sum, field) => sum + (parseFloat(formData[field]) || 0), 0)
-
-      const payload = {
-        ...payloadData,
-        ...(branchId ? { branch_id: branchId } : {}),
-        ...(branchCode ? { branch_code: branchCode } : {}),
-        customer_code_consignor: consignorCodeFinal,
-        customer_code_consignee: consigneeCodeFinal,
-        actual_weight: parseFloat(formData.actual_weight) || 0,
-        charged_weight: parseFloat(formData.charged_weight) || 0,
-        rate: parseFloat(formData.rate) || 0,
-        distance: parseFloat(formData.distance) || 0,
-        length: parseFloat(formData.length) || 0,
-        width: parseFloat(formData.width) || 0,
-        height: parseFloat(formData.height) || 0,
-        no_of_pkgs_dimension: parseFloat(formData.no_of_pkgs_dimension) || 0,
-        total_cft_cmt: parseFloat(formData.total_cft_cmt) || 0,
-        no_of_packages: parseInt(formData.no_of_packages, 10) || 0,
-        declared_value: parseFloat(formData.declared_value) || 0,
-        insurance_amount: parseFloat(formData.insurance_amount) || 0,
-        aoc_amount: parseFloat(formData.aoc_amount) || 0,
-        eov_charges: parseFloat(formData.eov_charges) || 0,
-        cover_charges: parseFloat(formData.cover_charges) || 0,
-        material_mgmt_ch: parseFloat(formData.material_mgmt_ch) || 0,
-        collection_charges: parseFloat(formData.collection_charges) || 0,
-        door_dly_charges: parseFloat(formData.door_dly_charges) || 0,
-        pass_cc_charges: parseFloat(formData.pass_cc_charges) || 0,
-        enroute_charges: parseFloat(formData.enroute_charges) || 0,
-        statistical_charges: parseFloat(formData.statistical_charges) || 0,
-        misc_charges: parseFloat(formData.misc_charges) || 0,
-        mr_amount: parseFloat(formData.mr_amount) || 0,
-        package_type: String(formData.package_type || formData.method_of_packing || '').toUpperCase(),
-        method_of_packing: String(formData.method_of_packing || formData.package_type || '').toUpperCase(),
-        bill_to_party: effectiveBillTo,
-        billed_at_type: effectiveBillTo,
-        third_party_gstin: String(formData.third_party_gstin || '').toUpperCase(),
-        third_party_gst: String(formData.third_party_gstin || '').toUpperCase(),
-        billed_at: billedAt,
-        vehicle_no: String(formData.vehicle_no || formData.lorry_no || '').toUpperCase(),
-        lorry_no: String(formData.vehicle_no || formData.lorry_no || '').toUpperCase(),
-        basis_of_booking: normalizedBasis,
-        payment_status: paymentStatus,
-        payment_type: normalizedBasis,
-        freight: parseFloat(formData.freight) || 0,
-        grand_total: computedTotal,
-        amount_in_words: numberToWords(computedTotal)
-      }
-      for (const k of DROP_BEFORE_SAVE) delete payload[k]
-      submitPayload = payload
-      payload.eway_valid_upto = payload.eway_valid_upto || null
-      if (mrActive) { payload.mr_active = true; payload.mr_date = payload.mr_date || null }
-      else { for (const field of Object.keys(payload)) { if (field.startsWith('mr_')) delete payload[field] } }
-
-      const savePartiesInBackground = () => {
-        try {
-          savePartyIfNew(formData.consignor_name, formData.consignor_mobile, formData.consignor_address, formData.consignor_gst, consignorCodeFinal).catch(() => {})
-          savePartyIfNew(formData.consignee_name, formData.consignee_mobile, formData.consignee_address, formData.consignee_gst, consigneeCodeFinal).catch(() => {})
-        } catch (err) {}
-      }
-
-      if (id) {
-        let updateResponse = null
-        let updateError = null
-        const retryPayload = { ...payload }
-        for (let attempt = 0; attempt < 15; attempt++) {
-          try {
-            updateResponse = await biltyAPI.update(id, retryPayload)
-            updateError = null
-            break
-          } catch (err) {
-            updateError = err
-            const missing = missingColumnFromError(err)
-            if (missing && retryPayload[missing] !== undefined) {
-              console.warn('Auto-fix: dropping missing column', missing)
-              delete retryPayload[missing]
-              continue
-            }
-            break
-          }
-        }
-        if (updateError) throw updateError
-        if (updateResponse?.data?.local) {
-          toast.error('Server offline hai - Edit save nahi hua. Net check karke dobara Update dabao.')
-          setLoading(false)
-          return
-        }
-        toast.success('Bilty Updated - ' + payload.lr_no)
-        setLoading(false)
-        savePartiesInBackground()
-        navigate(branchMode ? branchPath('consignments') : '/consignments')
-        return
-      } else {
-        if (branchMode) {
-          let currentLr = payload.lr_no || ''
-          let saved = null
-          let lastErr = null
-          for (let attempt = 0; attempt < 5; attempt++) {
-            try {
-              const attemptPayload = { ...payload, lr_no: currentLr }
-              for (const k of DROP_BEFORE_SAVE) delete attemptPayload[k]
-              let created = null
-              const createPayload = { ...attemptPayload }
-              for (let inner = 0; inner < 15; inner++) {
-                try { created = await biltyAPI.create(createPayload); break } catch (ce) {
-                  const missing = missingColumnFromError(ce)
-                  if (missing && createPayload[missing] !== undefined) { delete createPayload[missing]; continue }
-                  throw ce
-                }
-              }
-              saved = created
-              try { localStorage.setItem(`btc_last_bilty_${String(branchSlugValue || branchCode).toLowerCase()}`, currentLr) } catch (e) {}
-              setFormData(prev => ({ ...prev, lr_no: currentLr }))
-              break
-            } catch (createErr) {
-              lastErr = createErr
-              const msg = String(createErr?.response?.data?.error || createErr?.message || '').toLowerCase()
-              const suggested = createErr?.response?.data?.suggested_number
-              const isDup = createErr?.response?.status === 409 || msg.includes('duplicate') || msg.includes('already') || msg.includes('exists')
-              if (isDup) {
-                currentLr = suggested ? String(suggested) : nextBiltyNo(currentLr)
-                continue
-              }
-              throw createErr
-            }
-          }
-          if (!saved) throw lastErr || new Error('Bilty save nahi hui')
-          const response = saved
-          if (response.data?.local) { const draft = saveLocalDraft('bilty', { ...payload, lr_no: currentLr }); toast('Saved locally, will sync when server is online', { icon: '💾', duration: 7000 }); setLoading(false); savePartiesInBackground(); navigate(branchMode ? branchPath(`bilty-print/${draft.localDraftId}`) : `/bilty-print/${draft.localDraftId}`); return }
-          toast.success('Bilty Saved - ' + (response.data?.lr_no || currentLr))
-          if (response.data?.warning) toast(response.data.warning, { icon: '⚠️', duration: 7000 })
-          setLoading(false)
-          savePartiesInBackground()
-        } else {
-          let response = null
-          const createPayload = { ...payload }
-          for (let inner = 0; inner < 15; inner++) {
-            try { response = await biltyAPI.create(createPayload); break } catch (ce) {
-              const missing = missingColumnFromError(ce)
-              if (missing && createPayload[missing] !== undefined) { delete createPayload[missing]; continue }
-              throw ce
-            }
-          }
-          if (response.data?.local) { const draft = saveLocalDraft('bilty', payload); toast('Saved locally, will sync when server is online', { icon: '💾', duration: 7000 }); setLoading(false); savePartiesInBackground(); navigate(branchMode ? branchPath(`bilty-print/${draft.localDraftId}`) : `/bilty-print/${draft.localDraftId}`); return }
-          toast.success('Bilty Saved - ' + (response.data?.lr_no || payload.lr_no))
-          if (response.data?.warning) toast(response.data.warning, { icon: '⚠️', duration: 7000 })
-          setLoading(false)
-          savePartiesInBackground()
-        }
-      }
-      navigate(branchMode ? branchPath('consignments') : '/consignments')
-    } catch (err) {
-      const errorMsg = err.response?.data?.error || `Failed to ${id ? 'update' : 'create'} bilty`
-      if (err.response?.status === 409 && !branchMode) { const suggestedNumber = err.response.data?.suggested_number; toast.error(suggestedNumber ? `${errorMsg} Next number: ${suggestedNumber}` : errorMsg); return }
-      if (err.response?.status === 409 && branchMode) { toast.error('Bilty save nahi hui, fir se try karo'); return }
-      if (id) {
-        console.error('Edit save failed:', err)
-        toast.error(errorMsg)
-        return
-      }
-      if (isDatabaseUnavailable(err)) {
-        try { const draft = saveLocalDraft('bilty', submitPayload || { ...formData, lr_no: formData.lr_no }); toast('Saved locally, will sync when server is online', { icon: '💾', duration: 7000 }); navigate(branchMode ? branchPath(`bilty-print/${draft.localDraftId}`) : `/bilty-print/${draft.localDraftId}`) } catch (storageError) { console.error('Unable to store the Bilty as a local draft:', storageError); toast.error(`Unable to save Bilty: ${errorMsg}`) }
-      } else { toast.error(errorMsg) }
-    } finally { setLoading(false) }
-  }
-
-  const deliveryOptions = [
-    { value: 'DOOR DELIVERY', label: 'DOOR DELIVERY' },
-    { value: 'GODOWN DELIVERY', label: 'GODOWN DELIVERY' },
-    { value: 'PICKUP', label: 'PICKUP' },
-    { value: 'SELF', label: 'SELF' }
-  ]
-  const gstOptions = [
-    { value: '', label: 'Select' },
-    { value: 'CONSIGNOR', label: 'CONSIGNOR' },
-    { value: 'CONSIGNEE', label: 'CONSIGNEE' },
-    { value: 'THIRD PARTY', label: 'THIRD PARTY' },
-    { value: 'B.T.C.', label: 'B.T.C.' }
-  ]
-  const billedAtOptions = [
-    { value: '', label: 'Select' },
-    { value: 'CONSIGNOR', label: 'CONSIGNOR' },
-    { value: 'CONSIGNEE', label: 'CONSIGNEE' },
-    { value: 'THIRD PARTY', label: 'THIRD PARTY' },
-    { value: 'PAID', label: 'PAID' }
-  ]
-  const billedAtName = formData.bill_to_party === 'CONSIGNOR'
-    ? formData.consignor_name
-    : formData.bill_to_party === 'CONSIGNEE'
-    ? formData.consignee_name
-    : formData.bill_to_party === 'THIRD PARTY'
-    ? formData.third_party_name
-    : formData.bill_to_party === 'PAID'
-    ? 'PAID'
-    : ''
-  const loadTypeOptions = [{ value: 'FULL LOAD', label: 'FULL LOAD' }, { value: 'PART LOAD', label: 'PART LOAD' }]
-  const insuranceOptions = [{ value: 'Not Insured', label: 'NOT INSURED' }, { value: 'Insured', label: 'INSURED' }]
-  const partySelectOptions = [
-    { value: '', label: 'Select Party' },
-    ...customers.map(c => ({
-      value: c.id,
-      label: `${c.customer_name || c.name}${c.customer_code ? ` (${c.customer_code})` : ''}`
-    }))
-  ]
-
-  return (
-    <div className="min-h-screen p-6 w-full bg-[#eef2f7]">
-      {/* Autocomplete Lists for Party Names & Codes */}
-      <datalist id="btc-party-names">
-        {customers.map(c => (
-          <option key={`n-${c.id}`} value={c.customer_name} />
-        ))}
-      </datalist>
-      <datalist id="btc-party-codes">
-        {customers.filter(c => c.customer_code).map(c => (
-          <option key={`c-${c.id}`} value={c.customer_code}>{c.customer_name}</option>
-        ))}
-      </datalist>
-
-      <div className="max-w-7xl mx-auto">
-        <div className="flex justify-between items-center mb-6">
-          <h1 className="text-3xl font-bold text-black">{id ? 'Edit Bilty (LR)' : 'Create New Bilty (LR)'}</h1>
-          <button onClick={() => navigate(branchMode ? branchPath('dashboard') : '/dashboard')} className="px-4 py-2 bg-white border border-[#c2cddf] text-[#1e293b] rounded-lg hover:bg-slate-50 transition">← Back</button>
-        </div>
-        <form onSubmit={handleSubmit} className="eye-comfort-form bg-white border border-[#d1d9e6] shadow-sm rounded-xl p-6 space-y-6">
-          <div className="border-b border-white/10 pb-6">
-            <h3 className="text-xl font-bold text-white mb-4">📋 Section 1: Header Info</h3>
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              <div>
-                <label className="block text-gray-300 text-sm font-medium mb-1">LR Number / Bilty Number *</label>
-                <div className="flex gap-2 items-center">
-                  <input type="text" name="lr_no" value={formData.lr_no} onChange={handleChange} disabled={!isLrEditable} placeholder={numberLoading ? "Loading branch series..." : branchCode ? "Enter LR number" : "Branch select karo"} className={`w-full px-4 py-2 border rounded-lg font-bold transition-all uppercase ${isLrEditable ? 'bg-white text-black border-green-400 ring-2 ring-green-400' : 'bg-white/10 border-white/20 text-white'}`} style={isLrEditable ? { background: '#ffffff', color: '#000000' } : {}} />
-                  <button type="button" disabled={!branchCode} onClick={() => setIsLrEditable(!isLrEditable)} className={`shrink-0 px-4 py-2 rounded-lg font-bold transition-all disabled:cursor-not-allowed disabled:opacity-50 ${isLrEditable ? 'bg-red-500 hover:bg-red-600 text-white' : 'bg-green-500 hover:bg-green-600 text-white'}`}>{isLrEditable ? '🔒 Lock' : '✏️ Edit'}</button>
-                </div>
-                <p className="mt-1 text-xs text-blue-600">Ye series {[formData.branch_code || branchCode, branchName].filter(Boolean).join(' - ') || 'selected'} branch ka hai. Duplicate check sirf isi branch me hota hai.</p>
-                {!isLrEditable && <p className="mt-1 text-xs text-gray-400">Auto generated hai. Change karna hai to Edit dabao.</p>}
-                {isLrEditable && <p className="mt-1 text-xs text-green-600">✓ Apni branch series ka number enter kar sakte ho</p>}
-                {branchMode && formData.lr_no && <p className="mt-1 text-xs font-bold text-green-700">✅ Agla Bilty No apne aap: {formData.lr_no} - Serial se chalega</p>}
-              </div>
-              <div><label className="block text-gray-300 text-sm font-medium mb-1">LR Date *</label><input type="date" name="lr_date" value={formData.lr_date} onChange={handleChange} required className="w-full px-4 py-2 bg-white/5 border border-white/10 rounded-lg text-white" /></div>
-              {branchMode ? (
-                <div><label className="block text-gray-300 text-sm font-medium mb-1">Branch *</label><input value={branchCode} readOnly required aria-readonly="true" className="w-full rounded-lg border border-white/10 bg-white/10 px-4 py-2 font-semibold text-white uppercase" /></div>
-              ) : (
-                <div><CreatableBranchSelect label="Branch" value={formData.branch_code} onChange={(branch) => handleBranchSelect('branch', branch)} loadFromApi allowCreate={false} required /></div>
-              )}
-              <div><label className="block text-gray-300 text-sm font-medium mb-1">From Name / Origin *</label><input type="text" name="from_name" value={formData.from_name} onChange={handleChange} required className="w-full px-4 py-2 bg-white/5 border border-white/10 rounded-lg text-white uppercase" /></div>
-              <div><CreatableBranchSelect label="To Code" value={formData.to_code} onChange={(branch) => handleBranchSelect('to', branch)} required /></div>
-              <div><label className="block text-gray-300 text-sm font-medium mb-1">To Name *</label><input type="text" name="to_name" value={formData.to_name} onChange={handleChange} required className="w-full px-4 py-2 bg-white/5 border border-white/10 rounded-lg text-white uppercase" /></div>
-              <div><CustomSelect label="Delivery Type" name="delivery_type" value={formData.delivery_type} onChange={handleChange} options={deliveryOptions} required /></div>
-              <div><label className="block text-gray-300 text-sm font-medium mb-1">Unloading Party Mobile</label><input type="text" name="unloading_party_mobile" value={formData.unloading_party_mobile} onChange={handleChange} className="w-full px-4 py-2 bg-white/5 border border-white/10 rounded-lg text-white" /></div>
-              <div className="md:col-span-2"><label className="block text-gray-300 text-sm font-medium mb-1">Delivery Godown Address</label><input type="text" name="delivery_godown_address" value={formData.delivery_godown_address} onChange={handleChange} className="w-full px-4 py-2 bg-white/5 border border-white/10 rounded-lg text-white uppercase" /></div>
-              <div className="md:col-span-3"><label className="block text-gray-300 text-sm font-medium mb-1">Pickup Address</label><input type="text" name="pickup_address" value={formData.pickup_address} onChange={handleChange} className="w-full px-4 py-2 bg-white/5 border border-white/10 rounded-lg text-white uppercase" /></div>
-            </div>
-          </div>
-
-          <div className="border-b border-white/10 pb-6">
-            <h3 className="text-xl font-bold text-white mb-4"> Section 2: Consignor (भेजने वाला)</h3>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4"><div><CustomSelect label="Select Party" name="consignor_select" value="" onChange={(e) => handleCustomerSelect('consignor', e.target.value)} options={partySelectOptions} searchable /></div></div>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div><label className="block text-gray-300 text-sm font-medium mb-1">Consignor Name *</label><input type="text" name="consignor_name" list="btc-party-names" value={formData.consignor_name} onChange={handleChange} onBlur={() => handlePartyBlur('consignor')} required className="w-full px-4 py-2 bg-white/5 border border-white/10 rounded-lg text-white uppercase" /></div>
-              <div><label className="block text-gray-300 text-sm font-medium mb-1">Consignor Mobile *</label><input type="text" name="consignor_mobile" value={formData.consignor_mobile} onChange={handleChange} required className="w-full px-4 py-2 bg-white/5 border border-white/10 rounded-lg text-white" /></div>
-              <div className="md:col-span-2"><label className="block text-gray-300 text-sm font-medium mb-1">Consignor Address *</label><textarea name="consignor_address" value={formData.consignor_address} onChange={handleChange} required rows="2" className="w-full px-4 py-2 bg-white/5 border border-white/10 rounded-lg text-white uppercase" /></div>
-              <div><label className="block text-gray-300 text-sm font-medium mb-1">Consignor GST</label><input type="text" name="consignor_gst" value={formData.consignor_gst} onChange={handleChange} className="w-full px-4 py-2 bg-white/5 border border-white/10 rounded-lg text-white uppercase" /></div>
-              <div><label className="block text-gray-300 text-sm font-medium mb-1">Customer Code (Auto / Type Code)</label><input type="text" name="customer_code_consignor" list="btc-party-codes" value={formData.customer_code_consignor} onChange={handleChange} placeholder="Auto-generate ya Code type karein" className="w-full px-4 py-2 bg-white/10 border border-white/10 rounded-lg text-white uppercase font-bold" /></div>
-            </div>
-          </div>
-
-          <div className="border-b border-white/10 pb-6">
-            <h3 className="text-xl font-bold text-white mb-4"> Section 3: Consignee (लेने वाला)</h3>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4"><div><CustomSelect label="Select Party" name="consignee_select" value="" onChange={(e) => handleCustomerSelect('consignee', e.target.value)} options={partySelectOptions} searchable /></div></div>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div><label className="block text-gray-300 text-sm font-medium mb-1">Consignee Name *</label><input type="text" name="consignee_name" list="btc-party-names" value={formData.consignee_name} onChange={handleChange} onBlur={() => handlePartyBlur('consignee')} required className="w-full px-4 py-2 bg-white/5 border border-white/10 rounded-lg text-white uppercase" /></div>
-              <div><label className="block text-gray-300 text-sm font-medium mb-1">Consignee Mobile *</label><input type="text" name="consignee_mobile" value={formData.consignee_mobile} onChange={handleChange} required className="w-full px-4 py-2 bg-white/5 border border-white/10 rounded-lg text-white" /></div>
-              <div className="md:col-span-2"><label className="block text-gray-300 text-sm font-medium mb-1">Consignee Address *</label><textarea name="consignee_address" value={formData.consignee_address} onChange={handleChange} required rows="2" className="w-full px-4 py-2 bg-white/5 border border-white/10 rounded-lg text-white uppercase" /></div>
-              <div><label className="block text-gray-300 text-sm font-medium mb-1">Consignee GST</label><input type="text" name="consignee_gst" value={formData.consignee_gst} onChange={handleChange} className="w-full px-4 py-2 bg-white/5 border border-white/10 rounded-lg text-white uppercase" /></div>
-              <div><label className="block text-gray-300 text-sm font-medium mb-1">Customer Code (Auto / Type Code)</label><input type="text" name="customer_code_consignee" list="btc-party-codes" value={formData.customer_code_consignee} onChange={handleChange} placeholder="Auto-generate ya Code type karein" className="w-full px-4 py-2 bg-white/10 border border-white/10 rounded-lg text-white uppercase font-bold" /></div>
-            </div>
-          </div>
-
-          <div className="border-b border-white/10 pb-6">
-            <h3 className="text-xl font-bold text-white mb-4">📄 Section 4: Invoice Details</h3>
-            <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-              <div><label className="block text-gray-300 text-sm font-medium mb-1">Invoice No</label><input type="text" name="invoice_no" value={formData.invoice_no} onChange={handleChange} className="w-full px-4 py-2 bg-white/5 border border-white/10 rounded-lg text-white uppercase" /></div>
-              <div><label className="block text-gray-300 text-sm font-medium mb-1">Invoice Date</label><input type="date" name="invoice_date" value={formData.invoice_date} onChange={handleChange} className="w-full px-4 py-2 bg-white/5 border border-white/10 rounded-lg text-white" /></div>
-              <div><label className="block text-gray-300 text-sm font-medium mb-1">Purchase Order No</label><input type="text" name="po_no" value={formData.po_no} onChange={handleChange} className="w-full px-4 py-2 bg-white/5 border border-white/10 rounded-lg text-white uppercase" /></div>
-              <div><label className="block text-gray-300 text-sm font-medium mb-1">PO Date</label><input type="date" name="po_date" value={formData.po_date} onChange={handleChange} className="w-full px-4 py-2 bg-white/5 border border-white/10 rounded-lg text-white" /></div>
-            </div>
-          </div>
-
-          <div className="border-b border-white/10 pb-6">
-            <h3 className="text-xl font-bold text-white mb-4"> Section 5: Vehicle & Driver</h3>
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              <div><label className="block text-gray-300 text-sm font-medium mb-1">Lorry No (Vehicle No)</label><input type="text" name="vehicle_no" value={formData.vehicle_no} onChange={handleChange} className="w-full px-4 py-2 bg-white/5 border border-white/10 rounded-lg text-white uppercase" /></div>
-              <div><label className="block text-gray-300 text-sm font-medium mb-1">Driver Name</label><input type="text" name="driver_name" value={formData.driver_name} onChange={handleChange} className="w-full px-4 py-2 bg-white/5 border border-white/10 rounded-lg text-white uppercase" /></div>
-              <div><label className="block text-gray-300 text-sm font-medium mb-1">Driver Mobile</label><input type="text" name="driver_mobile" value={formData.driver_mobile} onChange={handleChange} className="w-full px-4 py-2 bg-white/5 border border-white/10 rounded-lg text-white" /></div>
-            </div>
-          </div>
-
-          <div className="border-b border-white/10 pb-6">
-            <h3 className="text-xl font-bold text-white mb-4">🛡️ Section 6: Insurance</h3>
-            <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-              <div><CustomSelect label="Insurance Status" name="insurance_status" value={formData.insurance_status} onChange={handleChange} options={insuranceOptions} /></div>
-              <div><label className="block text-gray-300 text-sm font-medium mb-1">Insurance Company</label><input type="text" name="insurance_company" value={formData.insurance_company} onChange={handleChange} className="w-full px-4 py-2 bg-white/5 border border-white/10 rounded-lg text-white uppercase" /></div>
-              <div><label className="block text-gray-300 text-sm font-medium mb-1">Policy No</label><input type="text" name="insurance_policy_no" value={formData.insurance_policy_no} onChange={handleChange} className="w-full px-4 py-2 bg-white/5 border border-white/10 rounded-lg text-white uppercase" /></div>
-              <div><label className="block text-gray-300 text-sm font-medium mb-1">Insurance Date</label><input type="date" name="insurance_date" value={formData.insurance_date} onChange={handleChange} className="w-full px-4 py-2 bg-white/5 border border-white/10 rounded-lg text-white" /></div>
-              <div><label className="block text-gray-300 text-sm font-medium mb-1">Insurance Amount (₹)</label><input type="number" name="insurance_amount" value={formData.insurance_amount} onFocus={handleNumericFocus} onChange={handleChange} placeholder="0" className="w-full px-4 py-2 bg-white/5 border border-white/10 rounded-lg text-white" /></div>
-            </div>
-          </div>
-
-          <div className="border-b border-white/10 pb-6">
-            <h3 className="text-xl font-bold text-white mb-4">📦 Section 7: Package Details</h3>
-            <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-              <div><label className="block text-gray-300 text-sm font-medium mb-1">No of Packages *</label><input type="number" name="no_of_packages" value={formData.no_of_packages} onFocus={handleNumericFocus} onChange={handleChange} placeholder="0" required className="w-full px-4 py-2 bg-white/5 border border-white/10 rounded-lg text-white" /></div>
-              <div><label className="block text-gray-300 text-sm font-medium mb-1">Method of Packing</label><input type="text" name="method_of_packing" value={formData.method_of_packing} onChange={handleChange} className="w-full px-4 py-2 bg-white/5 border border-white/10 rounded-lg text-white uppercase" /></div>
-              <div><label className="block text-gray-300 text-sm font-medium mb-1">HSN Code</label><input type="text" name="hsn_code" value={formData.hsn_code} onChange={handleChange} className="w-full px-4 py-2 bg-white/5 border border-white/10 rounded-lg text-white uppercase" /></div>
-              <div><label className="block text-gray-300 text-sm font-medium mb-1">Distance (Kms)</label><input type="number" name="distance" value={formData.distance} onFocus={handleNumericFocus} onChange={handleChange} placeholder="0" className="w-full px-4 py-2 bg-white/5 border border-white/10 rounded-lg text-white" /></div>
-              <div className="md:col-span-2"><label className="block text-gray-300 text-sm font-medium mb-1">Description (Said to Contain) *</label><textarea name="description" value={formData.description} onChange={handleChange} required rows="2" className="w-full px-4 py-2 bg-white/5 border border-white/10 rounded-lg text-white uppercase" /></div>
-              <div><label className="block text-gray-300 text-sm font-medium mb-1">Actual Weight (Kg) *</label><input type="number" name="actual_weight" value={formData.actual_weight} onFocus={handleNumericFocus} onChange={handleChange} placeholder="0" required className="w-full px-4 py-2 bg-white/5 border border-white/10 rounded-lg text-white" /></div>
-              <div><label className="block text-gray-300 text-sm font-medium mb-1">Charged Weight (Kg) *</label><input type="number" name="charged_weight" value={formData.charged_weight} onFocus={handleNumericFocus} onChange={handleChange} placeholder="0" required className="w-full px-4 py-2 bg-white/5 border border-white/10 rounded-lg text-white" /></div>
-              <div><label className="block text-gray-300 text-sm font-medium mb-1">Rate *</label><input type="number" name="rate" value={formData.rate} onFocus={handleNumericFocus} onChange={handleChange} placeholder="0" required className="w-full px-4 py-2 bg-white/5 border border-white/10 rounded-lg text-white" /></div>
-            </div>
-          </div>
-
-          <div className="border-b border-white/10 pb-6">
-            <h3 className="text-xl font-bold text-white mb-4">📐 Section 8: Dimensions</h3>
-            <div className="grid grid-cols-1 md:grid-cols-5 gap-4">
-              <div><label className="block text-gray-300 text-sm font-medium mb-1">Length</label><input type="number" name="length" value={formData.length} onFocus={handleNumericFocus} onChange={handleChange} placeholder="0" className="w-full px-4 py-2 bg-white/5 border border-white/10 rounded-lg text-white" /></div>
-              <div><label className="block text-gray-300 text-sm font-medium mb-1">Width</label><input type="number" name="width" value={formData.width} onFocus={handleNumericFocus} onChange={handleChange} placeholder="0" className="w-full px-4 py-2 bg-white/5 border border-white/10 rounded-lg text-white" /></div>
-              <div><label className="block text-gray-300 text-sm font-medium mb-1">Height</label><input type="number" name="height" value={formData.height} onFocus={handleNumericFocus} onChange={handleChange} placeholder="0" className="w-full px-4 py-2 bg-white/5 border border-white/10 rounded-lg text-white" /></div>
-              <div><label className="block text-gray-300 text-sm font-medium mb-1">No of Pkgs (dimension)</label><input type="number" name="no_of_pkgs_dimension" value={formData.no_of_pkgs_dimension} onFocus={handleNumericFocus} onChange={handleChange} placeholder="0" className="w-full px-4 py-2 bg-white/5 border border-white/10 rounded-lg text-white" /></div>
-              <div><label className="block text-gray-300 text-sm font-medium mb-1">Total CFT/CMT (Auto)</label><input type="number" value={formData.total_cft_cmt} readOnly placeholder="0" className="w-full px-4 py-2 bg-white/10 border border-white/10 rounded-lg text-white font-bold" /></div>
-            </div>
-          </div>
-
-          <div className="border-b border-white/10 pb-6">
-            <div className="flex items-center justify-between mb-4">
-              <h3 className="text-xl font-bold text-white">🏷️ Section 9: Private Marks / MR</h3>
-              <label className="flex items-center gap-2 text-white font-bold"><input type="checkbox" checked={mrActive} onChange={(e) => setMrActive(e.target.checked)} />Enable MR</label>
-            </div>
-            <div className="grid grid-cols-1 md:grid-cols-5 gap-4">
-              <div className="md:col-span-2"><label className="block text-gray-300 text-sm font-medium mb-1">Private Marks</label><textarea name="private_marks" value={formData.private_marks} onChange={handleChange} rows="2" className="w-full px-4 py-2 bg-white/5 border border-white/10 rounded-lg text-white uppercase" /></div>
-              {mrActive && (<><div><label className="block text-gray-300 text-sm font-medium mb-1">M.R. No</label><input type="text" name="mr_no" value={formData.mr_no} onChange={handleChange} className="w-full px-4 py-2 bg-white/5 border border-white/10 rounded-lg text-white uppercase" /></div><div><label className="block text-gray-300 text-sm font-medium mb-1">M.R. Date</label><input type="date" name="mr_date" value={formData.mr_date} onChange={handleChange} className="w-full px-4 py-2 bg-white/5 border border-white/10 rounded-lg text-white" /></div><div><label className="block text-gray-300 text-sm font-medium mb-1">M.R. Amount</label><input type="number" name="mr_amount" value={formData.mr_amount} onFocus={handleNumericFocus} onChange={handleChange} placeholder="0" className="w-full px-4 py-2 bg-white/5 border border-white/10 rounded-lg text-white" /></div></>)}
-              <div><CustomSelect label="Load Type" name="load_type" value={formData.load_type} onChange={handleChange} options={loadTypeOptions} /></div>
-            </div>
-          </div>
-
-          <div className="border-b border-white/10 pb-6">
-            <h3 className="text-xl font-bold text-white mb-4">💰 Section 10: Charges (Auto + Manual) - FULL</h3>
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-              <div><label className="block text-gray-300 text-sm font-medium mb-1">FREIGHT (Editable)</label><input type="number" name="freight" value={formData.freight} onFocus={handleNumericFocus} onChange={handleChange} placeholder="0" className="w-full px-4 py-2 bg-white/5 border border-white/10 rounded-lg text-white" /></div>
-              <div><label className="block text-gray-300 text-sm font-medium mb-1">A.O.C. %</label><input type="number" name="aoc_amount" value={formData.aoc_amount} onFocus={handleNumericFocus} onChange={handleChange} placeholder="0" className="w-full px-4 py-2 bg-white/5 border border-white/10 rounded-lg text-white" /></div>
-              <div><label className="block text-gray-300 text-sm font-medium mb-1">EOV Charges</label><input type="number" name="eov_charges" value={formData.eov_charges} onFocus={handleNumericFocus} onChange={handleChange} placeholder="0" className="w-full px-4 py-2 bg-white/5 border border-white/10 rounded-lg text-white" /></div>
-              <div><label className="block text-gray-300 text-sm font-medium mb-1">Cover Charges</label><input type="number" name="cover_charges" value={formData.cover_charges} onFocus={handleNumericFocus} onChange={handleChange} placeholder="0" className="w-full px-4 py-2 bg-white/5 border border-white/10 rounded-lg text-white" /></div>
-              <div><label className="block text-gray-300 text-sm font-medium mb-1">Material Mgmt Ch</label><input type="number" name="material_mgmt_ch" value={formData.material_mgmt_ch} onFocus={handleNumericFocus} onChange={handleChange} placeholder="0" className="w-full px-4 py-2 bg-white/5 border border-white/10 rounded-lg text-white" /></div>
-              <div><label className="block text-gray-300 text-sm font-medium mb-1">Collection Charges</label><input type="number" name="collection_charges" value={formData.collection_charges} onFocus={handleNumericFocus} onChange={handleChange} placeholder="0" className="w-full px-4 py-2 bg-white/5 border border-white/10 rounded-lg text-white" /></div>
-              <div><label className="block text-gray-300 text-sm font-medium mb-1">Door Dly Charges</label><input type="number" name="door_dly_charges" value={formData.door_dly_charges} onFocus={handleNumericFocus} onChange={handleChange} placeholder="0" className="w-full px-4 py-2 bg-white/5 border border-white/10 rounded-lg text-white" /></div>
-              <div><label className="block text-gray-300 text-sm font-medium mb-1">With Pass/CC Attach Ch.</label><input type="number" name="pass_cc_charges" value={formData.pass_cc_charges} onFocus={handleNumericFocus} onChange={handleChange} placeholder="0" className="w-full px-4 py-2 bg-white/5 border border-white/10 rounded-lg text-white" /></div>
-              <div><label className="block text-gray-300 text-sm font-medium mb-1">Enroute Charges</label><input type="number" name="enroute_charges" value={formData.enroute_charges} onFocus={handleNumericFocus} onChange={handleChange} placeholder="0" className="w-full px-4 py-2 bg-white/5 border border-white/10 rounded-lg text-white" /></div>
-              <div><label className="block text-gray-300 text-sm font-medium mb-1">Statistical Charges</label><input type="number" name="statistical_charges" value={formData.statistical_charges} onFocus={handleNumericFocus} onChange={handleChange} placeholder="0" className="w-full px-4 py-2 bg-white/5 border border-white/10 rounded-lg text-white" /></div>
-              <div><label className="block text-gray-300 text-sm font-medium mb-1">Misc. Charges</label><input type="number" name="misc_charges" value={formData.misc_charges} onFocus={handleNumericFocus} onChange={handleChange} placeholder="0" className="w-full px-4 py-2 bg-white/5 border border-white/10 rounded-lg text-white" /></div>
-            </div>
-            <div className="mt-4 text-right"><span className="text-gray-300 text-lg">Grand Total: </span><span className="text-3xl font-bold text-green-400">{formatINR(formData.grand_total)}</span></div>
-          </div>
-
-          <div className="border-b border-white/10 pb-6">
-            <h3 className="text-xl font-bold text-white mb-4">📋 Section 11: E-Way Bill</h3>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div><label className="block text-gray-300 text-sm font-medium mb-1">E-Way Bill No</label><input type="text" name="eway_bill_no" value={formData.eway_bill_no} onChange={handleChange} className="w-full px-4 py-2 bg-white/5 border border-white/10 rounded-lg text-white uppercase" /></div>
-              <div><label className="block text-gray-300 text-sm font-medium mb-1">Valid Upto</label><input type="date" name="eway_valid_upto" value={formData.eway_valid_upto} onChange={handleChange} className="w-full px-4 py-2 bg-white/5 border border-white/10 rounded-lg text-white" /></div>
-            </div>
-          </div>
-
-          <div className="border-b border-white/10 pb-6">
-            <h3 className="text-xl font-bold text-white mb-4">💵 Section 12: Booking Details - BILL TO PARTY FIXED</h3>
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              <div><label className="block text-gray-300 text-sm font-medium mb-1">Declared Value of Goods</label><input type="number" name="declared_value" value={formData.declared_value} onFocus={handleNumericFocus} onChange={handleChange} placeholder="0" className="w-full px-4 py-2 bg-white/5 border border-white/10 rounded-lg text-white" /></div>
-              <div><CustomSelect label="Basis of Booking" name="basis_of_booking" value={formData.basis_of_booking} onChange={handleBasisChange} options={BASIS_OPTIONS} /></div>
-              <div><CustomSelect label="Billed at with M/s" name="bill_to_party" value={formData.bill_to_party} onChange={(e) => setFormData(prev => ({ ...prev, bill_to_party: e.target.value, billed_at_type: e.target.value, gst_through: e.target.value }))} options={billedAtOptions} /></div>
-              <div><label className="block text-gray-300 text-sm font-medium mb-1">Company Name (Auto from Bill To)</label><input type="text" value={billedAtName} readOnly placeholder="Bill To Party select karo" className="w-full px-4 py-2 bg-white/10 border border-white/10 rounded-lg text-white font-bold uppercase" /></div>
-              <div className="md:col-span-2"><CustomSelect label="GST Through" name="gst_through" value={formData.gst_through} onChange={(e) => setFormData(prev => ({ ...prev, gst_through: e.target.value, billed_at_type: e.target.value === 'B.T.C.' ? '' : e.target.value, bill_to_party: e.target.value === 'B.T.C.' ? '' : e.target.value }))} options={gstOptions} /></div>
-              {formData.bill_to_party === 'THIRD PARTY' && (
-                <>
-                  <div><label className="block text-gray-300 text-sm font-medium mb-1">Third Party Name *</label><input type="text" name="third_party_name" value={formData.third_party_name} onChange={handleChange} required className="w-full px-4 py-2 bg-white/5 border border-green-400 rounded-lg text-white ring-1 ring-green-400 uppercase" placeholder="Third Party ka naam likho" /></div>
-                  <div><label className="block text-gray-300 text-sm font-medium mb-1">Third Party GSTIN</label><input type="text" name="third_party_gstin" value={formData.third_party_gstin} onChange={handleChange} pattern="[0-9]{2}[A-Za-z]{5}[0-9]{4}[A-Za-z][A-Za-z0-9]Z[A-Za-z0-9]" title="Enter valid GSTIN" className="w-full px-4 py-2 bg-white/5 border border-white/10 rounded-lg text-white uppercase" /></div>
-                  <div className="md:col-span-3"><label className="block text-gray-300 text-sm font-medium mb-1">Third Party Address</label><textarea name="third_party_address" value={formData.third_party_address} onChange={handleChange} rows="2" className="w-full px-4 py-2 bg-white/5 border border-white/10 rounded-lg text-white uppercase" /></div>
-                </>
-              )}
-              <div className="md:col-span-3"><label className="block text-gray-300 text-sm font-medium mb-1">Amount in Words (Auto)</label><input type="text" value={formData.amount_in_words} readOnly className="w-full px-4 py-2 bg-white/10 border border-white/10 rounded-lg text-white font-bold italic" /></div>
-            </div>
-          </div>
-
-          <div className="flex justify-end gap-4 pt-6">
-            <button type="button" onClick={() => navigate(branchMode ? branchPath('consignments') : '/dashboard')} className="px-6 py-2 bg-white border border-[#c2cddf] text-[#1e293b] rounded-lg hover:bg-slate-50 transition">Cancel</button>
-            <button type="submit" disabled={loading} className="px-8 py-3 bg-gradient-to-r from-red-500 to-red-600 text-white rounded-lg hover:from-red-600 hover:to-red-700 transition font-bold text-lg disabled:opacity-50">{loading ? (id ? 'Updating...' : 'Saving...') : id ? 'Update Bilty' : `Save Bilty${formData.lr_no ? ` ${formData.lr_no}` : ''}`}</button>
-          </div>
-        </form>
+      <div id="print-area" className="btc-print-area">
+        {copies.CONSIGNOR_COPY && <BiltySheet copyLabel="CONSIGNOR COPY" copyTheme="btc-copy-consignor" />}
+        {copies.CONSIGNEE_COPY && <BiltySheet copyLabel="CONSIGNEE COPY" copyTheme="btc-copy-consignee" />}
+        {copies.LORRY_COPY && <BiltySheet copyLabel="LORRY COPY" copyTheme="btc-copy-lorry" />}
+        {copies.HO_COPY && <BiltySheet copyLabel="HO COPY" copyTheme="btc-copy-ho" />}
       </div>
     </div>
-  )
-}
+  );
+};
+
+export default BiltyPrint;
