@@ -381,11 +381,8 @@ const BiltyPrint = () => {
   const BiltySheet = ({ copyLabel, copyTheme }) => (
     <div className={`btc-bilty-page ${copyTheme}`}>
       <div className="btc-bilty-frame">
-
-        {/* 1. HEADER */}
         <div className="btc-header-row">
           <div className="btc-logo-box">
-            {/* Accurate India Map Outline SVG + BTC */}
             <svg viewBox="0 0 220 235" style={{ width: 'auto', height: '22.5mm' }} xmlns="http://www.w3.org/2000/svg" aria-label="BTC India Map Logo">
               <path
                 d="M 40,14 L 56,9 L 70,16 L 84,21 L 92,31 L 88,43 L 82,48 L 93,59 L 92,71 L 102,78 L 117,82 L 145,89 L 146,83 L 150,74 L 153,83 L 155,87 L 173,86 L 172,78 L 190,70 L 210,76 L 197,86 L 193,97 L 189,108 L 182,117 L 179,124 L 175,111 L 169,115 L 168,108 L 176,101 L 168,99 L 159,96 L 158,90 L 149,88 L 152,99 L 152,113 L 149,124 L 140,125 L 137,134 L 125,142 L 114,153 L 107,161 L 99,167 L 92,178 L 93,187 L 91,204 L 90,208 L 86,216 L 79,219 L 74,224 L 65,211 L 63,201 L 56,189 L 49,170 L 46,158 L 42,144 L 41,128 L 42,118 L 39,116 L 37,124 L 26,131 L 19,125 L 15,119 L 29,115 L 18,111 L 11,107 L 29,103 L 24,94 L 20,85 L 43,69 L 50,60 L 54,50 L 54,42 L 50,32 L 47,26 Z"
@@ -395,65 +392,36 @@ const BiltyPrint = () => {
                 strokeLinejoin="round"
                 strokeLinecap="round"
               />
-              <text
-                x="86"
-                y="128"
-                textAnchor="middle"
-                fill="#c8232c"
-                fontFamily="Arial, Helvetica, sans-serif"
-                fontSize="26"
-                fontWeight="900"
-                letterSpacing="0.5"
-              >
-                BTC
-              </text>
+              <text x="86" y="128" textAnchor="middle" fill="#c8232c" fontFamily="Arial, Helvetica, sans-serif" fontSize="26" fontWeight="900" letterSpacing="0.5">BTC</text>
             </svg>
           </div>
-
           <div className="btc-company-box">
             <div className="btc-company-name">BHARAT TRANSPORT COMPANY</div>
             <div className="btc-company-address">
               <div>Head Office: Ward No. 17, Purana Falsa, Pilani Road, Rajgarh, Churu, Rajasthan, 331023</div>
               <div>Email : btcpune01@gmail.com &nbsp;|&nbsp; Mob.: 9680264231, 6375717265</div>
             </div>
-            <div className="btc-company-tax">
-              PAN No.: <strong>CMRPP0955N</strong> &nbsp; GST No.: <strong>08CMRPP0955N1Z5</strong>
-            </div>
+            <div className="btc-company-tax">PAN No.: <strong>CMRPP0955N</strong> &nbsp; GST No.: <strong>08CMRPP0955N1Z5</strong></div>
           </div>
         </div>
-
-        {/* 2. SCHEDULE / COPY LABEL / CAUTION */}
         <div className="btc-row-2">
           <div className="btc-col-left btc-delay-box">
             <div className="btc-delay-title">SCHEDULE OF DELAY COLLECTION CHARGE</div>
-            <div>
-              Delay collection charge after{' '}
-              <span className="btc-inline-val">{data.delay_days || '...........'}</span>{' '}
-              days from today@6/- per day Quintal on charged weight.
-            </div>
+            <div>Delay collection charge after <span className="btc-inline-val">{data.delay_days || '...........'}</span> days from today@6/- per day Quintal on charged weight.</div>
           </div>
-
           <div className="btc-col-mid btc-copy-risk-box">
             <div className="btc-copy-type-box">{copyLabel}</div>
             <div className="btc-risk-type-box">{data.risk_type || 'OWNER RISK'}</div>
           </div>
-
           <div className="btc-col-right btc-caution-box">
-            <div>
-              <strong>CAUTION :</strong>This consignment will not be detained, diverted, re-routed or re-booked without Consignee Bank&apos;s written permission will be delivered at the destination
-            </div>
+            <div><strong>CAUTION :</strong>This consignment will not be detained, diverted, re-routed or re-booked without Consignee Bank&apos;s written permission will be delivered at the destination</div>
           </div>
         </div>
-
-        {/* 3. NOTICE / INSURANCE / CN NO */}
         <div className="btc-row-3">
           <div className="btc-col-left btc-notice-box">
             <div className="btc-notice-title">NOTICE</div>
-            <div>
-              The Consignment covered by this Lorry receipt shall be stored at the destination under the control of the Transport Operator and shall be delivered to or to the order of the Consignee Bank whose name&apos;s mentioned in the Lorry receipt. It will be under no circumstances be delivered to anyone without the written authority from the Consignee Bank or its order, endorsed on the Consignee Copy or on a separate letter of Authority.
-            </div>
+            <div>The Consignment covered by this Lorry receipt shall be stored at the destination under the control of the Transport Operator and shall be delivered to or to the order of the Consignee Bank whose name&apos;s mentioned in the Lorry receipt. It will be under no circumstances be delivered to anyone without the written authority from the Consignee Bank or its order, endorsed on the Consignee Copy or on a separate letter of Authority.</div>
           </div>
-
           <div className="btc-col-mid btc-insurance-box">
             <div>
               <div className="btc-ins-title">INSURANCE</div>
@@ -466,7 +434,6 @@ const BiltyPrint = () => {
               <div className="btc-ins-row"><span>Amount</span><span className="btc-val">{data.insurance_amount || ''}</span></div>
             </div>
           </div>
-
           <div className="btc-col-right btc-cn-right-box">
             <div className="btc-issuing-box">
               <div className="btc-issuing-title">Address of issuing office</div>
@@ -475,229 +442,100 @@ const BiltyPrint = () => {
             <div className="btc-cn-no-box">
               <div className="btc-cn-no-title">CONSIGNMENT NOTE NO.</div>
               <div className="btc-cn-no-val">{data.lr_no || ''}</div>
-              <div className="btc-cn-date-row">
-                <span>Date</span>
-                <span className="btc-val">{formatDate(data.lr_date)}</span>
-              </div>
+              <div className="btc-cn-date-row"><span>Date</span><span className="btc-val">{formatDate(data.lr_date)}</span></div>
             </div>
           </div>
         </div>
-
-        {/* 4 & 5. CONSIGNOR / CONSIGNEE & ROUTE / LORRY */}
         <div className="btc-party-section">
           <div className="btc-party-left">
-            {/* Consignor */}
             <div className="btc-consignor-block">
               <div className="btc-party-top-line">
                 <span>Consignor&apos;s Full Name &amp; Address:</span>
-                <div className="btc-cust-code-wrap">
-                  <span>Customer Code :</span>
-                  <span className="btc-val">{data.consignor_code || ''}</span>
-                </div>
+                <div className="btc-cust-code-wrap"><span>Customer Code :</span><span className="btc-val">{data.consignor_code || ''}</span></div>
               </div>
               <div className="btc-party-body">
                 <div className="btc-party-name">{data.consignor_name || ''}</div>
                 <div className="btc-party-addr">{data.consignor_address || ''}</div>
               </div>
               <div className="btc-party-bottom">
-                <div className="btc-party-bottom-row">
-                  <div className="btc-bottom-left">
-                    <span>Invoice No.</span>
-                    <span className="btc-val">{data.invoice_no || ''}</span>
-                  </div>
-                  <div className="btc-bottom-right" />
-                </div>
-                <div className="btc-party-bottom-row">
-                  <div className="btc-bottom-left">
-                    <span>Date</span>
-                    <span className="btc-val">{data.invoice_date ? formatDate(data.invoice_date) : ''}</span>
-                  </div>
-                  <div className="btc-bottom-right">
-                    <span>GST No.</span>
-                    <span className="btc-val">{data.consignor_gst || ''}</span>
-                  </div>
-                </div>
+                <div className="btc-party-bottom-row"><div className="btc-bottom-left"><span>Invoice No.</span><span className="btc-val">{data.invoice_no || ''}</span></div><div className="btc-bottom-right" /></div>
+                <div className="btc-party-bottom-row"><div className="btc-bottom-left"><span>Date</span><span className="btc-val">{data.invoice_date ? formatDate(data.invoice_date) : ''}</span></div><div className="btc-bottom-right"><span>GST No.</span><span className="btc-val">{data.consignor_gst || ''}</span></div></div>
               </div>
             </div>
-
-            {/* Consignee */}
             <div className="btc-consignee-block">
               <div className="btc-party-top-line">
                 <span>Consignee/Bank&apos;s Full Name &amp; Address:</span>
-                <div className="btc-cust-code-wrap">
-                  <span>Customer Code :</span>
-                  <span className="btc-val">{data.consignee_code || ''}</span>
-                </div>
+                <div className="btc-cust-code-wrap"><span>Customer Code :</span><span className="btc-val">{data.consignee_code || ''}</span></div>
               </div>
               <div className="btc-party-body">
                 <div className="btc-party-name">{data.consignee_name || ''}</div>
                 <div className="btc-party-addr">{data.consignee_address || ''}</div>
               </div>
               <div className="btc-party-bottom">
-                <div className="btc-party-bottom-row">
-                  <div className="btc-bottom-left">
-                    <span>Purchase Order No.</span>
-                    <span className="btc-val">{data.po_no || ''}</span>
-                  </div>
-                  <div className="btc-bottom-right" />
-                </div>
-                <div className="btc-party-bottom-row">
-                  <div className="btc-bottom-left">
-                    <span>Date</span>
-                    <span className="btc-val">{data.po_date ? formatDate(data.po_date) : ''}</span>
-                  </div>
-                  <div className="btc-bottom-right">
-                    <span>GST No.</span>
-                    <span className="btc-val">{data.consignee_gst || ''}</span>
-                  </div>
-                </div>
+                <div className="btc-party-bottom-row"><div className="btc-bottom-left"><span>Purchase Order No.</span><span className="btc-val">{data.po_no || ''}</span></div><div className="btc-bottom-right" /></div>
+                <div className="btc-party-bottom-row"><div className="btc-bottom-left"><span>Date</span><span className="btc-val">{data.po_date ? formatDate(data.po_date) : ''}</span></div><div className="btc-bottom-right"><span>GST No.</span><span className="btc-val">{data.consignee_gst || ''}</span></div></div>
               </div>
             </div>
           </div>
-
           <div className="btc-party-right">
             <div className="btc-route-box">
-              <div className="btc-route-line">
-                <span>From Code &amp; Name:</span>
-                <span className="btc-val btc-upper">{data.from_code ? `${data.from_code} - ` : ''}{data.from_name || ''}</span>
-              </div>
-              <div className="btc-route-line">
-                <span>To Code &amp; Name:</span>
-                <span className="btc-val btc-upper">{data.to_code ? `${data.to_code} - ` : ''}{data.to_name || ''}</span>
-              </div>
+              <div className="btc-route-line"><span>From Code &amp; Name:</span><span className="btc-val btc-upper">{data.from_code ? `${data.from_code} - ` : ''}{data.from_name || ''}</span></div>
+              <div className="btc-route-line"><span>To Code &amp; Name:</span><span className="btc-val btc-upper">{data.to_code ? `${data.to_code} - ` : ''}{data.to_name || ''}</span></div>
               <div className="btc-delivery-box">
-                <div className="btc-tiny-row">
-                  <span>Delivery Type:</span>
-                  <span className="btc-val btc-upper">{data.delivery_type || 'DOOR DELIVERY'}</span>
-                </div>
-                <div className="btc-tiny-row">
-                  <span>Unloading Party Mob. No:</span>
-                  <span className="btc-val">{data.unloading_party_mobile || data.unloading_mobile || ''}</span>
-                </div>
-                <div className="btc-tiny-row">
-                  <span>Delivery Godown Address</span>
-                  <span className="btc-val">{data.delivery_godown_address || data.godown_address || ''}</span>
-                </div>
+                <div className="btc-tiny-row"><span>Delivery Type:</span><span className="btc-val btc-upper">{data.delivery_type || 'DOOR DELIVERY'}</span></div>
+                <div className="btc-tiny-row"><span>Unloading Party Mob. No:</span><span className="btc-val">{data.unloading_party_mobile || data.unloading_mobile || ''}</span></div>
+                <div className="btc-tiny-row"><span>Delivery Godown Address</span><span className="btc-val">{data.delivery_godown_address || data.godown_address || ''}</span></div>
               </div>
             </div>
-
             <div className="btc-lorry-box">
-              <div className="btc-tiny-row">
-                <span>Lorry No.</span>
-                <span className="btc-val btc-upper">{data.lorry_no || ''}</span>
-              </div>
-              <div className="btc-tiny-row">
-                <span>Phone No.</span>
-                <span className="btc-val">{data.driver_mobile || ''}</span>
-              </div>
+              <div className="btc-tiny-row"><span>Lorry No.</span><span className="btc-val btc-upper">{data.lorry_no || ''}</span></div>
+              <div className="btc-tiny-row"><span>Phone No.</span><span className="btc-val">{data.driver_mobile || ''}</span></div>
               <div>
                 <div>Unloading by Consignee/</div>
-                <div className="btc-tiny-row" style={{ marginTop: '1px' }}>
-                  <span>Pickup Address</span>
-                  <span className="btc-val">{data.pickup_address || ''}</span>
-                </div>
+                <div className="btc-tiny-row" style={{ marginTop: '1px' }}><span>Pickup Address</span><span className="btc-val">{data.pickup_address || ''}</span></div>
               </div>
             </div>
           </div>
         </div>
-
-        {/* 6. MAIN GOODS & CHARGES TABLE */}
         <div className="btc-main-table">
-          {/* Left 40% */}
           <div className="btc-goods-left">
             <div className="btc-pkg-header">
-              <div className="btc-pkg-col-1">
-                <div className="btc-col-title">No. of Packages</div>
-                <div className="btc-pkg-val">{data.no_of_packages || ''}</div>
-              </div>
-              <div className="btc-pkg-col-2">
-                <div className="btc-col-title">Method of Packing</div>
-                <div className="btc-pkg-val">{data.method_of_packing || data.package_type || ''}</div>
-              </div>
-              <div className="btc-pkg-col-3">
-                <div className="btc-col-title">HSN Code</div>
-                <div className="btc-pkg-val">{data.hsn_code || ''}</div>
-              </div>
+              <div className="btc-pkg-col-1"><div className="btc-col-title">No. of Packages</div><div className="btc-pkg-val">{data.no_of_packages || ''}</div></div>
+              <div className="btc-pkg-col-2"><div className="btc-col-title">Method of Packing</div><div className="btc-pkg-val">{data.method_of_packing || data.package_type || ''}</div></div>
+              <div className="btc-pkg-col-3"><div className="btc-col-title">HSN Code</div><div className="btc-pkg-val">{data.hsn_code || ''}</div></div>
             </div>
-
             <div className="btc-desc-header">Description (Said to contain)</div>
             <div className="btc-desc-body">{data.description || data.material_desc || ''}</div>
-
             <div className="btc-dim-header">Dimension Of Consignment (if Bulky/ODC)</div>
             <div className="btc-dim-grid">
-              <div className="btc-dim-cell">
-                <span>Length</span>
-                <span className="btc-dim-val">{data.length || ''}</span>
-              </div>
-              <div className="btc-dim-cell">
-                <span>Width</span>
-                <span className="btc-dim-val">{data.width || ''}</span>
-              </div>
-              <div className="btc-dim-cell">
-                <span>Height</span>
-                <span className="btc-dim-val">{data.height || ''}</span>
-              </div>
-              <div className="btc-dim-cell">
-                <span>No.<br />Of<br />Pkgs.</span>
-                <span className="btc-dim-val">{data.dim_packages || data.no_of_packages || ''}</span>
-              </div>
-              <div className="btc-dim-cell">
-                <span>Total<br />CFT/CMT</span>
-                <span className="btc-dim-val">{data.total_cft || data.total_cft_cmt || data.cft_cmt || ''}</span>
-              </div>
+              <div className="btc-dim-cell"><span>Length</span><span className="btc-dim-val">{data.length || ''}</span></div>
+              <div className="btc-dim-cell"><span>Width</span><span className="btc-dim-val">{data.width || ''}</span></div>
+              <div className="btc-dim-cell"><span>Height</span><span className="btc-dim-val">{data.height || ''}</span></div>
+              <div className="btc-dim-cell"><span>No.<br />Of<br />Pkgs.</span><span className="btc-dim-val">{data.dim_packages || data.no_of_packages || ''}</span></div>
+              <div className="btc-dim-cell"><span>Total<br />CFT/CMT</span><span className="btc-dim-val">{data.total_cft || data.total_cft_cmt || data.cft_cmt || ''}</span></div>
             </div>
-
             <div className="btc-eway-box">
-              <div className="btc-eway-top">
-                <span>Valid upto</span>
-                <span className="btc-val">{data.eway_valid_upto ? formatDate(data.eway_valid_upto) : ''}</span>
-              </div>
-              <div className="btc-eway-bottom">
-                <span>E WAY BILL No.:</span>
-                <span className="btc-val">{data.eway_bill_no || ''}</span>
-              </div>
+              <div className="btc-eway-top"><span>Valid upto</span><span className="btc-val">{data.eway_valid_upto ? formatDate(data.eway_valid_upto) : ''}</span></div>
+              <div className="btc-eway-bottom"><span>E WAY BILL No.:</span><span className="btc-val">{data.eway_bill_no || ''}</span></div>
             </div>
           </div>
-
-          {/* Middle 28% */}
           <div className="btc-goods-mid">
             <div className="btc-wt-rate-top">
-              <div className="btc-wt-actual">
-                <div className="btc-col-title">Actual Wt. in Kgs.</div>
-                <div className="btc-wt-val">{data.actual_weight || data.act_wt || data.actWt || ''}</div>
-              </div>
-              <div className="btc-wt-charged">
-                <div className="btc-col-title">Charged Wt. in Kgs.</div>
-                <div className="btc-wt-val">{data.charged_weight || data.chg_wt || data.chgWt || ''}</div>
-              </div>
-              <div className="btc-rate-fixed">
-                <div className="btc-col-title">Rate</div>
-                <div className="btc-col-title" style={{ marginTop: '2px' }}>Fixed</div>
-                <div className="btc-rate-val">{data.rate || data.freight_rate || ''}</div>
-              </div>
+              <div className="btc-wt-actual"><div className="btc-col-title">Actual Wt. in Kgs.</div><div className="btc-wt-val">{data.actual_weight || data.act_wt || data.actWt || ''}</div></div>
+              <div className="btc-wt-charged"><div className="btc-col-title">Charged Wt. in Kgs.</div><div className="btc-wt-val">{data.charged_weight || data.chg_wt || data.chgWt || ''}</div></div>
+              <div className="btc-rate-fixed"><div className="btc-col-title">Rate</div><div className="btc-col-title" style={{ marginTop: '2px' }}>Fixed</div><div className="btc-rate-val">{data.rate || data.freight_rate || ''}</div></div>
             </div>
-
             <div className="btc-distance-row">
-              <div className="btc-distance-left">
-                <span>Distance</span>
-                <span className="btc-val" style={{ textAlign: 'right' }}>{data.distance_kms || data.distance || ''}</span>
-                <span>Kms.</span>
-              </div>
+              <div className="btc-distance-left"><span>Distance</span><span className="btc-val" style={{ textAlign: 'right' }}>{data.distance_kms || data.distance || ''}</span><span>Kms.</span></div>
               <div className="btc-distance-right" />
             </div>
-
             <div className="btc-marks-paid-box">
               <div className="btc-private-marks">
                 <div className="btc-col-title" style={{ textAlign: 'center', marginBottom: '2px' }}>Private Marks</div>
                 <div className="btc-marks-val">{data.private_marks || ''}</div>
               </div>
-
               <div className="btc-paid-specify">
-                <div className="btc-paid-title">
-                  In case of Paid<br />
-                  Consignment/Advance Payment<br />
-                  Specify
-                </div>
+                <div className="btc-paid-title">In case of Paid<br />Consignment/Advance Payment<br />Specify</div>
                 <div className="btc-paid-rows">
                   <div className="btc-paid-row"><span>M.R.No. :</span><span className="btc-val">{data.rv_no || (includeMR ? 'MR' : '')}</span></div>
                   <div className="btc-paid-row"><span>Date :</span><span className="btc-val">{data.rv_dt || ''}</span></div>
@@ -709,135 +547,58 @@ const BiltyPrint = () => {
                     </div>
                   )}
                 </div>
-                <div className="btc-load-type">
-                  <div style={{ textAlign: 'center' }}>LOAD TYPE</div>
-                  <div>{data.load_type || 'FULL LOAD'}</div>
-                </div>
+                <div className="btc-load-type"><div style={{ textAlign: 'center' }}>LOAD TYPE</div><div>{data.load_type || 'FULL LOAD'}</div></div>
               </div>
             </div>
           </div>
-
-          {/* Right 32%: CHARGES TABLE (ONLY Rs., ALL BOXES EQUAL SIZE) */}
           <div className="btc-charges-col">
             <div className="btc-charge-header">
               <div className="btc-charge-lbl" style={{ fontSize: '7.4pt' }}>CHARGES</div>
               <div className="btc-charge-amt-head">
                 <div className="btc-charge-amt-top">Amount</div>
-                <div className="btc-charge-amt-sub">
-                  <div className="btc-charge-rs-head">Rs.</div>
-                </div>
+                <div className="btc-charge-amt-sub"><div className="btc-charge-rs-head">Rs.</div></div>
               </div>
             </div>
-
-            <div className="btc-charge-row">
-              <div className="btc-charge-lbl">FREIGHT</div>
-              <div className="btc-charge-rs">{formatRs(data.freight)}</div>
-            </div>
-            <div className="btc-charge-row">
-              <div className="btc-charge-lbl">A.O.C. %</div>
-              <div className="btc-charge-rs">{formatRs(data.aoc_percent)}</div>
-            </div>
-            <div className="btc-charge-row">
-              <div className="btc-charge-lbl">EOV CHARGES</div>
-              <div className="btc-charge-rs">{formatRs(data.eov_charges)}</div>
-            </div>
-            <div className="btc-charge-row">
-              <div className="btc-charge-lbl">COVER CHARGES</div>
-              <div className="btc-charge-rs">{formatRs(data.cover_charges)}</div>
-            </div>
-            <div className="btc-charge-row">
-              <div className="btc-charge-lbl btc-small-lbl">MATERIAL<br />MGMT CH</div>
-              <div className="btc-charge-rs">{formatRs(data.material_mgmt_ch || data.material_charges)}</div>
-            </div>
-            <div className="btc-charge-row">
-              <div className="btc-charge-lbl btc-small-lbl">COLLECTION<br />CHARGES</div>
-              <div className="btc-charge-rs">{formatRs(data.collection_charges)}</div>
-            </div>
-            <div className="btc-charge-row">
-              <div className="btc-charge-lbl btc-small-lbl">DOOR DLY<br />CHARGES</div>
-              <div className="btc-charge-rs">{formatRs(data.door_dly_charges)}</div>
-            </div>
-            <div className="btc-charge-row">
-              <div className="btc-charge-lbl btc-small-lbl">WITH PASS/CC<br />ATTACH CH.</div>
-              <div className="btc-charge-rs">{formatRs(data.pass_cc_charges || data.with_pass_charges)}</div>
-            </div>
-            <div className="btc-charge-row">
-              <div className="btc-charge-lbl">ENROUTE<br />CHARGES</div>
-              <div className="btc-charge-rs">{formatRs(data.enroute_charges)}</div>
-            </div>
+            <div className="btc-charge-row"><div className="btc-charge-lbl">FREIGHT</div><div className="btc-charge-rs">{formatRs(data.freight)}</div></div>
+            <div className="btc-charge-row"><div className="btc-charge-lbl">A.O.C. %</div><div className="btc-charge-rs">{formatRs(data.aoc_percent)}</div></div>
+            <div className="btc-charge-row"><div className="btc-charge-lbl">EOV CHARGES</div><div className="btc-charge-rs">{formatRs(data.eov_charges)}</div></div>
+            <div className="btc-charge-row"><div className="btc-charge-lbl">COVER CHARGES</div><div className="btc-charge-rs">{formatRs(data.cover_charges)}</div></div>
+            <div className="btc-charge-row"><div className="btc-charge-lbl btc-small-lbl">MATERIAL<br />MGMT CH</div><div className="btc-charge-rs">{formatRs(data.material_mgmt_ch || data.material_charges)}</div></div>
+            <div className="btc-charge-row"><div className="btc-charge-lbl btc-small-lbl">COLLECTION<br />CHARGES</div><div className="btc-charge-rs">{formatRs(data.collection_charges)}</div></div>
+            <div className="btc-charge-row"><div className="btc-charge-lbl btc-small-lbl">DOOR DLY<br />CHARGES</div><div className="btc-charge-rs">{formatRs(data.door_dly_charges)}</div></div>
+            <div className="btc-charge-row"><div className="btc-charge-lbl btc-small-lbl">WITH PASS/CC<br />ATTACH CH.</div><div className="btc-charge-rs">{formatRs(data.pass_cc_charges || data.with_pass_charges)}</div></div>
+            <div className="btc-charge-row"><div className="btc-charge-lbl">ENROUTE<br />CHARGES</div><div className="btc-charge-rs">{formatRs(data.enroute_charges)}</div></div>
           </div>
         </div>
-
-        {/* 7. SUMMARY: WORDS / DECLARED VALUE / GRAND TOTAL */}
         <div className="btc-summary-section">
           <div className="btc-summary-left">
             <div className="btc-words-row">
               <span>To Pay/Paid/TBB Amount Rs. (in words)</span>
               <span className="btc-words-val">{amountInWordsText(total)}</span>
-              <span className="btc-tbb-tag">
-                {basis === 'TO_PAY' ? 'TO PAY' : basis === 'PAID' ? 'PAID' : 'TBB'}
-              </span>
+              <span className="btc-tbb-tag">{basis === 'TO_PAY' ? 'TO PAY' : basis === 'PAID' ? 'PAID' : 'TBB'}</span>
             </div>
-
             <div className="btc-declared-box">
-              <div className="btc-tiny-row">
-                <span>Declared value of goods: Rs.</span>
-                <span className="btc-val">{data.declared_value || ''}</span>
-              </div>
-              <div>
-                Basis of Booking:{' '}
-                <span className={`btc-basis-opt ${basis === 'TO_PAY' ? 'active' : ''}`}>(1) To Pay</span>{' '}
-                <span className={`btc-basis-opt ${basis === 'PAID' ? 'active' : ''}`}>(3) Paid</span>{' '}
-                <span className={`btc-basis-opt ${basis === 'TO_BE_BILLED' ? 'active' : ''}`}>(2) To be</span>
-              </div>
-              <div className="btc-tiny-row">
-                <span>Billed at with M/s</span>
-                <span className="btc-val">{data.billed_at || data.basis_party || ''}</span>
-              </div>
+              <div className="btc-tiny-row"><span>Declared value of goods: Rs.</span><span className="btc-val">{data.declared_value || ''}</span></div>
+              <div>Basis of Booking: <span className={`btc-basis-opt ${basis === 'TO_PAY' ? 'active' : ''}`}>(1) To Pay</span> <span className={`btc-basis-opt ${basis === 'PAID' ? 'active' : ''}`}>(3) Paid</span> <span className={`btc-basis-opt ${basis === 'TO_BE_BILLED' ? 'active' : ''}`}>(2) To be</span></div>
+              <div className="btc-tiny-row"><span>Billed at with M/s</span><span className="btc-val">{data.billed_at || data.basis_party || ''}</span></div>
             </div>
           </div>
-
           <div className="btc-summary-right">
-            <div className="btc-summary-charge-row">
-              <div className="btc-charge-lbl btc-small-lbl">STATISTICAL<br />CHARGES</div>
-              <div className="btc-charge-rs">{formatRs(data.statistical_charges)}</div>
-            </div>
-            <div className="btc-summary-misc-row">
-              <div className="btc-charge-lbl">MISC.<br />CHARGES</div>
-              <div className="btc-charge-rs">{formatRs(data.misc_charges)}</div>
-            </div>
-            <div className="btc-summary-total-row">
-              <div className="btc-charge-lbl" style={{ fontSize: '7.2pt' }}>GRAND TOTAL</div>
-              <div className="btc-charge-rs btc-total-val">{formatRs(total)}</div>
-            </div>
+            <div className="btc-summary-charge-row"><div className="btc-charge-lbl btc-small-lbl">STATISTICAL<br />CHARGES</div><div className="btc-charge-rs">{formatRs(data.statistical_charges)}</div></div>
+            <div className="btc-summary-misc-row"><div className="btc-charge-lbl">MISC.<br />CHARGES</div><div className="btc-charge-rs">{formatRs(data.misc_charges)}</div></div>
+            <div className="btc-summary-total-row"><div className="btc-charge-lbl" style={{ fontSize: '7.2pt' }}>GRAND TOTAL</div><div className="btc-charge-rs btc-total-val">{formatRs(total)}</div></div>
           </div>
         </div>
-
-        {/* 8. FOOTER (COMPACT HEIGHT) */}
         <div className="btc-footer-section">
           <div className="btc-footer-left">
-            <div className="btc-gst-through">
-              GST Through :{' '}
-              <span className={`btc-gst-opt ${gstThroughVal.includes('CONSIGNOR') ? 'active' : ''}`}>CONSIGNOR</span>/
-              <span className={`btc-gst-opt ${gstThroughVal.includes('CONSIGNEE') ? 'active' : ''}`}>CONSIGNEE</span>/
-              <span className={`btc-gst-opt ${gstThroughVal.includes('NBT') ? 'active' : ''}`}>NBT.C</span>:
-              {data.gst_through && !['CONSIGNOR', 'CONSIGNEE', 'NBT.C'].some(k => gstThroughVal.includes(k))
-                ? ` ${data.gst_through}`
-                : ''}
-            </div>
-            <div className="btc-cheque-note">
-              • Payment should be made only<br />
-              &nbsp;&nbsp;through A/c Payee Cheque / D D. /in<br />
-              &nbsp;&nbsp;favour of
-            </div>
+            <div className="btc-gst-through">GST Through : <span className={`btc-gst-opt ${gstThroughVal.includes('CONSIGNOR') ? 'active' : ''}`}>CONSIGNOR</span>/<span className={`btc-gst-opt ${gstThroughVal.includes('CONSIGNEE') ? 'active' : ''}`}>CONSIGNEE</span>/<span className={`btc-gst-opt ${gstThroughVal.includes('NBT') ? 'active' : ''}`}>NBT.C</span>:{data.gst_through && !['CONSIGNOR', 'CONSIGNEE', 'NBT.C'].some(k => gstThroughVal.includes(k)) ? ` ${data.gst_through}` : ''}</div>
+            <div className="btc-cheque-note">• Payment should be made only<br />&nbsp;&nbsp;through A/c Payee Cheque / D D. /in<br />&nbsp;&nbsp;favour of</div>
           </div>
-
           <div className="btc-footer-right">
             <div className="btc-footer-company">Bharat Transport Company</div>
             <div className="btc-footer-sign">Signature of Booking Official</div>
           </div>
         </div>
-
       </div>
     </div>
   );
@@ -845,1033 +606,161 @@ const BiltyPrint = () => {
   return (
     <div className="bg-gray-100 min-h-screen p-4 btc-print-root">
       <style>{`
-        .btc-print-root {
-          -webkit-print-color-adjust: exact !important;
-          print-color-adjust: exact !important;
-        }
-
-        .btc-bilty-page {
-          width: 210mm;
-          height: 296mm;
-          background: #ffffff;
-          margin: 0 auto 24px;
-          padding: 14mm 11mm;
-          box-sizing: border-box;
-          box-shadow: 0 6px 24px rgba(0, 0, 0, 0.16);
-          font-family: Arial, Helvetica, sans-serif;
-          color: #111111;
-          page-break-after: always;
-          overflow: hidden;
-          -webkit-print-color-adjust: exact !important;
-          print-color-adjust: exact !important;
-        }
-
-        /* COPY-WISE BACKGROUND COLORS */
-        .btc-copy-consignor {
-          background-color: #ffffff !important;
-        }
-        .btc-copy-consignee {
-          background-color: #f5dfe4 !important; /* Maroon tint */
-        }
-        .btc-copy-consignee .btc-copy-type-box {
-          color: #7b112c !important;
-        }
-        .btc-copy-lorry {
-          background-color: #fde2e2 !important; /* Red tint */
-        }
-        .btc-copy-lorry .btc-copy-type-box {
-          color: #b91c1c !important;
-        }
-        .btc-copy-ho {
-          background-color: #e6f0fc !important; /* Light Blue tint */
-        }
-        .btc-copy-ho .btc-copy-type-box {
-          color: #1d4ed8 !important;
-        }
-
-        .btc-bilty-page:last-child {
-          page-break-after: auto;
-        }
-
-        .btc-bilty-frame {
-          width: 100%;
-          height: 100%;
-          border: 1.4px solid #1a1a1a;
-          display: flex;
-          flex-direction: column;
-          box-sizing: border-box;
-          overflow: hidden;
-          background: transparent;
-        }
-
-        .btc-val {
-          font-weight: 700;
-          color: #000000;
-          font-size: 7.8pt;
-          word-break: break-word;
-        }
-
-        .btc-upper {
-          text-transform: uppercase;
-        }
-
-        /* 1. HEADER */
-        .btc-header-row {
-          display: flex;
-          border-bottom: 1.2px solid #1a1a1a;
-          height: 25mm;
-          flex-shrink: 0;
-        }
-
-        .btc-logo-box {
-          width: 22.5%;
-          border-right: 1.2px solid #1a1a1a;
-          display: flex;
-          align-items: center;
-          justify-content: center;
-          padding: 2px;
-        }
-
-        .btc-company-box {
-          width: 77.5%;
-          padding: 3px 7px 2px;
-          display: flex;
-          flex-direction: column;
-          justify-content: space-between;
-        }
-
-        .btc-company-name {
-          color: #c8232c;
-          font-size: 18.5pt;
-          font-weight: 700;
-          text-align: center;
-          letter-spacing: 0.4px;
-          line-height: 1.1;
-        }
-
-        .btc-company-address {
-          font-size: 8.3pt;
-          line-height: 1.3;
-          color: #111111;
-          padding-left: 3px;
-        }
-
-        .btc-company-tax {
-          font-size: 8.4pt;
-          text-align: right;
-          line-height: 1.15;
-        }
-
-        .btc-company-tax strong {
-          font-size: 9pt;
-        }
-
-        /* 2. ROW 2 */
-        .btc-row-2 {
-          display: flex;
-          border-bottom: 1.2px solid #1a1a1a;
-          height: 13.5mm;
-          flex-shrink: 0;
-        }
-
-        .btc-col-left {
-          width: 31.3%;
-          border-right: 1.2px solid #1a1a1a;
-        }
-
-        .btc-col-mid {
-          width: 36.7%;
-          border-right: 1.2px solid #1a1a1a;
-        }
-
-        .btc-col-right {
-          width: 32%;
-        }
-
-        .btc-delay-box {
-          padding: 2px 4px;
-          font-size: 6.9pt;
-          line-height: 1.18;
-          display: flex;
-          flex-direction: column;
-          justify-content: center;
-        }
-
-        .btc-delay-title {
-          font-weight: 700;
-          text-align: center;
-          font-size: 7.2pt;
-          margin-bottom: 2px;
-        }
-
-        .btc-inline-val {
-          font-weight: 700;
-        }
-
-        .btc-copy-risk-box {
-          display: flex;
-          flex-direction: column;
-        }
-
-        .btc-copy-type-box {
-          flex: 1;
-          border-bottom: 1.2px solid #1a1a1a;
-          display: flex;
-          align-items: center;
-          justify-content: center;
-          color: #c8232c;
-          font-weight: 700;
-          font-size: 10pt;
-        }
-
-        .btc-risk-type-box {
-          height: 5.5mm;
-          display: flex;
-          align-items: center;
-          justify-content: center;
-          font-weight: 700;
-          font-size: 8pt;
-        }
-
-        .btc-caution-box {
-          padding: 2px 4px;
-          font-size: 6.7pt;
-          line-height: 1.18;
-          display: flex;
-          align-items: center;
-        }
-
-        /* 3. ROW 3 */
-        .btc-row-3 {
-          display: flex;
-          border-bottom: 1.2px solid #1a1a1a;
-          height: 34.5mm;
-          flex-shrink: 0;
-        }
-
-        .btc-notice-box {
-          padding: 4px 5px;
-          color: #c8232c;
-          font-size: 6.8pt;
-          line-height: 1.18;
-        }
-
-        .btc-notice-title {
-          text-align: center;
-          font-weight: 700;
-          font-size: 8.5pt;
-          margin-bottom: 2px;
-        }
-
-        .btc-insurance-box {
-          padding: 4px 5px;
-          font-size: 7.4pt;
-          line-height: 1.2;
-          display: flex;
-          flex-direction: column;
-          justify-content: space-between;
-        }
-
-        .btc-ins-title {
-          text-align: center;
-          font-weight: 700;
-          font-size: 7.5pt;
-        }
-
-        .btc-ins-stmt {
-          font-weight: 700;
-          font-size: 7pt;
-          line-height: 1.15;
-        }
-
-        .btc-ins-fields {
-          display: flex;
-          flex-direction: column;
-          gap: 2px;
-        }
-
-        .btc-ins-row {
-          display: flex;
-          align-items: center;
-          gap: 5px;
-          font-weight: 700;
-          font-size: 7.3pt;
-        }
-
-        .btc-ins-row > span:first-child {
-          width: 52px;
-          flex-shrink: 0;
-        }
-
-        .btc-cn-right-box {
-          display: flex;
-          flex-direction: column;
-        }
-
-        .btc-issuing-box {
-          height: 13mm;
-          border-bottom: 1.2px solid #1a1a1a;
-          padding: 2px 4px;
-          display: flex;
-          flex-direction: column;
-          justify-content: space-between;
-        }
-
-        .btc-issuing-title {
-          text-align: center;
-          font-weight: 700;
-          font-size: 7.4pt;
-        }
-
-        .btc-val-center {
-          text-align: center;
-          font-size: 7.4pt;
-          font-weight: 700;
-          line-height: 1.15;
-        }
-
-        .btc-cn-no-box {
-          flex: 1;
-          padding: 3px 5px;
-          display: flex;
-          flex-direction: column;
-          justify-content: space-between;
-        }
-
-        .btc-cn-no-title {
-          color: #c8232c;
-          font-weight: 700;
-          font-size: 9pt;
-          text-align: center;
-        }
-
-        .btc-cn-no-val {
-          text-align: center;
-          font-size: 12pt;
-          font-weight: 700;
-          color: #c8232c;
-        }
-
-        .btc-cn-date-row {
-          display: flex;
-          align-items: center;
-          gap: 6px;
-          font-weight: 700;
-          font-size: 7.8pt;
-        }
-
-        /* 4 & 5. CONSIGNOR & CONSIGNEE */
-        .btc-party-section {
-          display: flex;
-          border-bottom: 1.2px solid #1a1a1a;
-          flex-shrink: 0;
-        }
-
-        .btc-party-left {
-          width: 68%;
-          border-right: 1.2px solid #1a1a1a;
-          display: flex;
-          flex-direction: column;
-        }
-
-        .btc-party-right {
-          width: 32%;
-          display: flex;
-          flex-direction: column;
-        }
-
-        .btc-consignor-block,
-        .btc-consignee-block {
-          height: 27.5mm;
-          padding: 2px 5px;
-          display: flex;
-          flex-direction: column;
-          justify-content: space-between;
-          box-sizing: border-box;
-        }
-
-        .btc-consignor-block {
-          border-bottom: 1.2px solid #1a1a1a;
-        }
-
-        .btc-party-top-line {
-          display: flex;
-          justify-content: space-between;
-          align-items: center;
-          font-size: 7.4pt;
-          font-weight: 700;
-        }
-
-        .btc-cust-code-wrap {
-          width: 44%;
-          display: flex;
-          align-items: center;
-          gap: 4px;
-        }
-
-        .btc-party-body {
-          flex: 1;
-          padding: 1px 0;
-          overflow: hidden;
-        }
-
-        .btc-party-name {
-          font-size: 8.5pt;
-          font-weight: 700;
-          text-transform: uppercase;
-          line-height: 1.15;
-        }
-
-        .btc-party-addr {
-          font-size: 7.5pt;
-          line-height: 1.15;
-          color: #111;
-        }
-
-        .btc-party-bottom {
-          display: flex;
-          flex-direction: column;
-          gap: 1px;
-          font-size: 7.3pt;
-          font-weight: 700;
-        }
-
-        .btc-party-bottom-row {
-          display: flex;
-          justify-content: space-between;
-          align-items: center;
-        }
-
-        .btc-bottom-left {
-          width: 55%;
-          display: flex;
-          align-items: center;
-          gap: 5px;
-        }
-
-        .btc-bottom-right {
-          width: 44%;
-          display: flex;
-          align-items: center;
-          gap: 5px;
-        }
-
-        .btc-route-box {
-          height: 27.5mm;
-          border-bottom: 1.2px solid #1a1a1a;
-          display: flex;
-          flex-direction: column;
-          box-sizing: border-box;
-        }
-
-        .btc-route-line {
-          height: 6mm;
-          border-bottom: 1.2px solid #1a1a1a;
-          padding: 1px 4px;
-          display: flex;
-          align-items: center;
-          gap: 4px;
-          font-size: 7.2pt;
-          font-weight: 700;
-          overflow: hidden;
-        }
-
-        .btc-delivery-box {
-          flex: 1;
-          padding: 2px 4px;
-          display: flex;
-          flex-direction: column;
-          justify-content: space-between;
-          font-size: 7pt;
-          font-weight: 700;
-        }
-
-        .btc-lorry-box {
-          height: 27.5mm;
-          padding: 2px 4px;
-          display: flex;
-          flex-direction: column;
-          justify-content: space-between;
-          font-size: 7.1pt;
-          font-weight: 700;
-          box-sizing: border-box;
-        }
-
-        .btc-tiny-row {
-          display: flex;
-          align-items: center;
-          gap: 4px;
-          flex-wrap: wrap;
-        }
-
-        /* 6. MAIN GOODS & CHARGES TABLE */
-        .btc-main-table {
-          display: flex;
-          border-bottom: 1.2px solid #1a1a1a;
-          height: 95mm;
-          flex-shrink: 0;
-        }
-
-        .btc-goods-left {
-          width: 40%;
-          border-right: 1.2px solid #1a1a1a;
-          display: flex;
-          flex-direction: column;
-        }
-
-        .btc-pkg-header {
-          display: flex;
-          height: 15mm;
-          border-bottom: 1.2px solid #1a1a1a;
-        }
-
-        .btc-pkg-col-1 {
-          width: 30%;
-          border-right: 1.2px solid #1a1a1a;
-          padding: 2px;
-          display: flex;
-          flex-direction: column;
-          justify-content: space-between;
-          text-align: center;
-        }
-
-        .btc-pkg-col-2 {
-          width: 42%;
-          border-right: 1.2px solid #1a1a1a;
-          padding: 2px;
-          display: flex;
-          flex-direction: column;
-          justify-content: space-between;
-          text-align: center;
-        }
-
-        .btc-pkg-col-3 {
-          width: 28%;
-          padding: 2px;
-          display: flex;
-          flex-direction: column;
-          justify-content: space-between;
-          text-align: center;
-        }
-
-        .btc-col-title {
-          font-size: 7.2pt;
-          font-weight: 700;
-          line-height: 1.15;
-        }
-
-        .btc-pkg-val {
-          font-size: 8.5pt;
-          font-weight: 700;
-          margin-bottom: 2px;
-        }
-
-        .btc-desc-header {
-          height: 5mm;
-          border-bottom: 1.2px solid #1a1a1a;
-          display: flex;
-          align-items: center;
-          justify-content: center;
-          font-size: 7.3pt;
-          font-weight: 700;
-        }
-
-        .btc-desc-body {
-          flex: 1;
-          border-bottom: 1.2px solid #1a1a1a;
-          padding: 3px 4px;
-          font-size: 8.2pt;
-          font-weight: 600;
-          line-height: 1.25;
-          overflow: hidden;
-        }
-
-        .btc-dim-header {
-          height: 6.5mm;
-          border-bottom: 1.2px solid #1a1a1a;
-          display: flex;
-          align-items: center;
-          justify-content: center;
-          font-size: 7.3pt;
-          font-weight: 700;
-        }
-
-        .btc-dim-grid {
-          display: flex;
-          height: 16mm;
-          border-bottom: 1.2px solid #1a1a1a;
-        }
-
-        .btc-dim-cell {
-          flex: 1;
-          border-right: 1.2px solid #1a1a1a;
-          padding: 2px 1px;
-          display: flex;
-          flex-direction: column;
-          justify-content: space-between;
-          text-align: center;
-          font-size: 6.8pt;
-          font-weight: 700;
-          line-height: 1.1;
-        }
-
-        .btc-dim-cell:last-child {
-          border-right: none;
-          flex: 1.18;
-        }
-
-        .btc-dim-val {
-          font-size: 7.8pt;
-          font-weight: 700;
-        }
-
-        .btc-eway-box {
-          height: 12.5mm;
-          padding: 2px 4px;
-          display: flex;
-          flex-direction: column;
-          justify-content: space-between;
-          font-size: 7.2pt;
-          font-weight: 700;
-        }
-
-        .btc-eway-top {
-          display: flex;
-          justify-content: flex-end;
-          align-items: center;
-          gap: 6px;
-        }
-
-        .btc-eway-bottom {
-          display: flex;
-          align-items: center;
-          gap: 5px;
-        }
-
-        /* Middle 28% */
-        .btc-goods-mid {
-          width: 28%;
-          border-right: 1.2px solid #1a1a1a;
-          display: flex;
-          flex-direction: column;
-        }
-
-        .btc-wt-rate-top {
-          display: flex;
-          height: 27.33mm;
-          border-bottom: 1.2px solid #1a1a1a;
-        }
-
-        .btc-wt-actual {
-          width: 40%;
-          border-right: 1.2px solid #1a1a1a;
-          padding: 2px;
-          display: flex;
-          flex-direction: column;
-          justify-content: space-between;
-          text-align: center;
-        }
-
-        .btc-wt-charged {
-          width: 40%;
-          border-right: 1.2px solid #1a1a1a;
-          padding: 2px;
-          display: flex;
-          flex-direction: column;
-          justify-content: space-between;
-          text-align: center;
-        }
-
-        .btc-rate-fixed {
-          width: 20%;
-          padding: 2px 1px;
-          display: flex;
-          flex-direction: column;
-          justify-content: space-between;
-          text-align: center;
-        }
-
-        .btc-wt-val {
-          font-size: 8.5pt;
-          font-weight: 700;
-          margin-bottom: 5px;
-        }
-
-        .btc-rate-val {
-          font-size: 7.3pt;
-          font-weight: 700;
-          margin-bottom: 3px;
-        }
-
-        .btc-distance-row {
-          display: flex;
-          height: 9.67mm;
-          border-bottom: 1.2px solid #1a1a1a;
-        }
-
-        .btc-distance-left {
-          width: 80%;
-          border-right: 1.2px solid #1a1a1a;
-          padding: 1px 4px;
-          display: flex;
-          align-items: center;
-          justify-content: space-between;
-          font-size: 7.2pt;
-          font-weight: 700;
-        }
-
-        .btc-distance-right {
-          width: 20%;
-        }
-
-        .btc-marks-paid-box {
-          flex: 1;
-          display: flex;
-        }
-
-        .btc-private-marks {
-          width: 40%;
-          border-right: 1.2px solid #1a1a1a;
-          padding: 2px 3px;
-          display: flex;
-          flex-direction: column;
-        }
-
-        .btc-marks-val {
-          font-size: 7.6pt;
-          font-weight: 600;
-          white-space: pre-wrap;
-        }
-
-        .btc-paid-specify {
-          width: 60%;
-          padding: 2px 3px;
-          display: flex;
-          flex-direction: column;
-          justify-content: space-between;
-          font-size: 6.6pt;
-          line-height: 1.15;
-        }
-
-        .btc-paid-title {
-          font-weight: 600;
-          font-size: 6.4pt;
-        }
-
-        .btc-paid-rows {
-          display: flex;
-          flex-direction: column;
-          gap: 2px;
-        }
-
-        .btc-paid-row {
-          display: flex;
-          align-items: center;
-          gap: 3px;
-          font-weight: 700;
-          font-size: 7pt;
-        }
-
-        .btc-mr-inline {
-          font-size: 6.4pt;
-          color: #166534;
-          font-weight: 700;
-          line-height: 1.1;
-          border-top: 1px dashed #86efac;
-          padding-top: 1px;
-        }
-
-        .btc-load-type {
-          font-weight: 700;
-          font-size: 7pt;
-        }
-
-        /* Right 32%: Charges (ONLY Rs., EQUAL ROW HEIGHT) */
-        .btc-charges-col {
-          width: 32%;
-          display: flex;
-          flex-direction: column;
-        }
-
-        .btc-charge-header {
-          height: 8mm;
-          border-bottom: 1.2px solid #1a1a1a;
-          display: flex;
-          flex-shrink: 0;
-        }
-
-        .btc-charge-lbl {
-          width: 47%;
-          border-right: 1.2px solid #1a1a1a;
-          display: flex;
-          align-items: center;
-          justify-content: center;
-          text-align: center;
-          font-size: 7pt;
-          font-weight: 700;
-          line-height: 1.05;
-          padding: 0 2px;
-        }
-
-        .btc-small-lbl {
-          font-size: 6.2pt !important;
-          line-height: 1.02 !important;
-        }
-
-        .btc-charge-amt-head {
-          width: 53%;
-          display: flex;
-          flex-direction: column;
-        }
-
-        .btc-charge-amt-top {
-          height: 50%;
-          border-bottom: 1px solid #1a1a1a;
-          display: flex;
-          align-items: center;
-          justify-content: center;
-          font-size: 7.2pt;
-          font-weight: 700;
-        }
-
-        .btc-charge-amt-sub {
-          height: 50%;
-          display: flex;
-        }
-
-        .btc-charge-rs-head {
-          width: 100%;
-          display: flex;
-          align-items: center;
-          justify-content: center;
-          font-size: 7pt;
-          font-weight: 700;
-        }
-
-        .btc-charge-row {
-          display: flex;
-          border-bottom: 1.2px solid #1a1a1a;
-          flex: 1;
-          align-items: stretch;
-        }
-
-        .btc-charge-row:last-child {
-          border-bottom: none;
-        }
-
-        .btc-charge-rs {
-          width: 53%;
-          display: flex;
-          align-items: center;
-          justify-content: flex-end;
-          padding: 0 6px;
-          font-size: 8.5pt;
-          font-weight: 700;
-        }
-
-        /* 7. SUMMARY */
-        .btc-summary-section {
-          display: flex;
-          border-bottom: 1.2px solid #1a1a1a;
-          height: 25mm;
-          flex-shrink: 0;
-        }
-
-        .btc-summary-left {
-          width: 68%;
-          border-right: 1.2px solid #1a1a1a;
-          display: flex;
-          flex-direction: column;
-        }
-
-        .btc-words-row {
-          height: 8.33mm;
-          border-bottom: 1.2px solid #1a1a1a;
-          padding: 1px 5px;
-          display: flex;
-          align-items: center;
-          justify-content: space-between;
-          gap: 5px;
-          font-size: 7.2pt;
-          font-weight: 700;
-        }
-
-        .btc-words-val {
-          flex: 1;
-          font-size: 7.4pt;
-          font-weight: 700;
-          overflow: hidden;
-          white-space: nowrap;
-          text-overflow: ellipsis;
-        }
-
-        .btc-tbb-tag {
-          font-weight: 700;
-          font-size: 7.5pt;
-          white-space: nowrap;
-        }
-
-        .btc-declared-box {
-          flex: 1;
-          padding: 2px 5px;
-          display: flex;
-          flex-direction: column;
-          justify-content: space-around;
-          font-size: 7.4pt;
-          font-weight: 700;
-        }
-
-        .btc-basis-opt {
-          padding: 0 3px;
-          border-radius: 2px;
-        }
-
-        .btc-basis-opt.active {
-          border: 1.2px solid #c8232c;
-          color: #c8232c;
-          font-weight: 900;
-        }
-
-        .btc-summary-right {
-          width: 32%;
-          display: flex;
-          flex-direction: column;
-        }
-
-        .btc-summary-charge-row,
-        .btc-summary-misc-row {
-          display: flex;
-          flex: 1;
-          border-bottom: 1.2px solid #1a1a1a;
-        }
-
-        .btc-summary-total-row {
-          display: flex;
-          flex: 1;
-        }
-
-        .btc-total-val {
-          font-size: 9pt !important;
-          font-weight: 900 !important;
-        }
-
-        /* 8. FOOTER (COMPACT) */
-        .btc-footer-section {
-          display: flex;
-          height: 20mm;
-          flex-shrink: 0;
-        }
-
-        .btc-footer-left {
-          width: 68%;
-          border-right: 1.2px solid #1a1a1a;
-          padding: 3px 5px;
-          display: flex;
-          align-items: center;
-          justify-content: space-between;
-          gap: 8px;
-        }
-
-        .btc-gst-through {
-          font-size: 7.5pt;
-          font-weight: 700;
-          width: 55%;
-        }
-
-        .btc-gst-opt {
-          padding: 0 2px;
-        }
-
-        .btc-gst-opt.active {
-          border: 1.2px solid #c8232c;
-          color: #c8232c;
-          border-radius: 2px;
-        }
-
-        .btc-cheque-note {
-          width: 45%;
-          color: #c8232c;
-          font-size: 6.9pt;
-          line-height: 1.25;
-          font-weight: 500;
-        }
-
-        .btc-footer-right {
-          width: 32%;
-          padding: 3px 6px;
-          display: flex;
-          flex-direction: column;
-          justify-content: space-between;
-          align-items: center;
-          text-align: center;
-        }
-
-        .btc-footer-company {
-          color: #c8232c;
-          font-size: 9.8pt;
-          font-weight: 700;
-        }
-
-        .btc-footer-sign {
-          font-size: 7.5pt;
-          font-weight: 700;
-        }
-
-        @page {
-          size: A4 portrait;
-          margin: 0;
-        }
-
+        .btc-print-root { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+        .btc-bilty-page { width: 210mm; height: 296mm; background: #ffffff; margin: 0 auto 24px; padding: 14mm 11mm; box-sizing: border-box; box-shadow: 0 6px 24px rgba(0, 0, 0, 0.16); font-family: Arial, Helvetica, sans-serif; color: #111111; page-break-after: always; overflow: hidden; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+        .btc-copy-consignor { background-color: #ffffff !important; }
+        .btc-copy-consignee { background-color: #f5dfe4 !important; }
+        .btc-copy-consignee .btc-copy-type-box { color: #7b112c !important; }
+        .btc-copy-lorry { background-color: #fde2e2 !important; }
+        .btc-copy-lorry .btc-copy-type-box { color: #b91c1c !important; }
+        .btc-copy-ho { background-color: #e6f0fc !important; }
+        .btc-copy-ho .btc-copy-type-box { color: #1d4ed8 !important; }
+        .btc-bilty-page:last-child { page-break-after: auto; }
+        .btc-bilty-frame { width: 100%; height: 100%; border: 1.4px solid #1a1a1a; display: flex; flex-direction: column; box-sizing: border-box; overflow: hidden; background: transparent; }
+        .btc-val { font-weight: 700; color: #000000; font-size: 7.8pt; word-break: break-word; }
+        .btc-upper { text-transform: uppercase; }
+        .btc-header-row { display: flex; border-bottom: 1.2px solid #1a1a1a; height: 25mm; flex-shrink: 0; }
+        .btc-logo-box { width: 22.5%; border-right: 1.2px solid #1a1a1a; display: flex; align-items: center; justify-content: center; padding: 2px; }
+        .btc-company-box { width: 77.5%; padding: 3px 7px 2px; display: flex; flex-direction: column; justify-content: space-between; }
+        .btc-company-name { color: #c8232c; font-size: 18.5pt; font-weight: 700; text-align: center; letter-spacing: 0.4px; line-height: 1.1; }
+        .btc-company-address { font-size: 8.3pt; line-height: 1.3; color: #111111; padding-left: 3px; }
+        .btc-company-tax { font-size: 8.4pt; text-align: right; line-height: 1.15; }
+        .btc-company-tax strong { font-size: 9pt; }
+        .btc-row-2 { display: flex; border-bottom: 1.2px solid #1a1a1a; height: 13.5mm; flex-shrink: 0; }
+        .btc-col-left { width: 31.3%; border-right: 1.2px solid #1a1a1a; }
+        .btc-col-mid { width: 36.7%; border-right: 1.2px solid #1a1a1a; }
+        .btc-col-right { width: 32%; }
+        .btc-delay-box { padding: 2px 4px; font-size: 6.9pt; line-height: 1.18; display: flex; flex-direction: column; justify-content: center; }
+        .btc-delay-title { font-weight: 700; text-align: center; font-size: 7.2pt; margin-bottom: 2px; }
+        .btc-inline-val { font-weight: 700; }
+        .btc-copy-risk-box { display: flex; flex-direction: column; }
+        .btc-copy-type-box { flex: 1; border-bottom: 1.2px solid #1a1a1a; display: flex; align-items: center; justify-content: center; color: #c8232c; font-weight: 700; font-size: 10pt; }
+        .btc-risk-type-box { height: 5.5mm; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 8pt; }
+        .btc-caution-box { padding: 2px 4px; font-size: 6.7pt; line-height: 1.18; display: flex; align-items: center; }
+        .btc-row-3 { display: flex; border-bottom: 1.2px solid #1a1a1a; height: 34.5mm; flex-shrink: 0; }
+        .btc-notice-box { padding: 4px 5px; color: #c8232c; font-size: 6.8pt; line-height: 1.18; }
+        .btc-notice-title { text-align: center; font-weight: 700; font-size: 8.5pt; margin-bottom: 2px; }
+        .btc-insurance-box { padding: 4px 5px; font-size: 7.4pt; line-height: 1.2; display: flex; flex-direction: column; justify-content: space-between; }
+        .btc-ins-title { text-align: center; font-weight: 700; font-size: 7.5pt; }
+        .btc-ins-stmt { font-weight: 700; font-size: 7pt; line-height: 1.15; }
+        .btc-ins-fields { display: flex; flex-direction: column; gap: 2px; }
+        .btc-ins-row { display: flex; align-items: center; gap: 5px; font-weight: 700; font-size: 7.3pt; }
+        .btc-ins-row > span:first-child { width: 52px; flex-shrink: 0; }
+        .btc-cn-right-box { display: flex; flex-direction: column; }
+        .btc-issuing-box { height: 13mm; border-bottom: 1.2px solid #1a1a1a; padding: 2px 4px; display: flex; flex-direction: column; justify-content: space-between; }
+        .btc-issuing-title { text-align: center; font-weight: 700; font-size: 7.4pt; }
+        .btc-val-center { text-align: center; font-size: 7.4pt; font-weight: 700; line-height: 1.15; }
+        .btc-cn-no-box { flex: 1; padding: 3px 5px; display: flex; flex-direction: column; justify-content: space-between; }
+        .btc-cn-no-title { color: #c8232c; font-weight: 700; font-size: 9pt; text-align: center; }
+        .btc-cn-no-val { text-align: center; font-size: 12pt; font-weight: 700; color: #c8232c; }
+        .btc-cn-date-row { display: flex; align-items: center; gap: 6px; font-weight: 700; font-size: 7.8pt; }
+        .btc-party-section { display: flex; border-bottom: 1.2px solid #1a1a1a; flex-shrink: 0; }
+        .btc-party-left { width: 68%; border-right: 1.2px solid #1a1a1a; display: flex; flex-direction: column; }
+        .btc-party-right { width: 32%; display: flex; flex-direction: column; }
+        .btc-consignor-block, .btc-consignee-block { height: 27.5mm; padding: 2px 5px; display: flex; flex-direction: column; justify-content: space-between; box-sizing: border-box; }
+        .btc-consignor-block { border-bottom: 1.2px solid #1a1a1a; }
+        .btc-party-top-line { display: flex; justify-content: space-between; align-items: center; font-size: 7.4pt; font-weight: 700; }
+        .btc-cust-code-wrap { width: 44%; display: flex; align-items: center; gap: 4px; }
+        .btc-party-body { flex: 1; padding: 1px 0; overflow: hidden; }
+        .btc-party-name { font-size: 8.5pt; font-weight: 700; text-transform: uppercase; line-height: 1.15; }
+        .btc-party-addr { font-size: 7.5pt; line-height: 1.15; color: #111; }
+        .btc-party-bottom { display: flex; flex-direction: column; gap: 1px; font-size: 7.3pt; font-weight: 700; }
+        .btc-party-bottom-row { display: flex; justify-content: space-between; align-items: center; }
+        .btc-bottom-left { width: 55%; display: flex; align-items: center; gap: 5px; }
+        .btc-bottom-right { width: 44%; display: flex; align-items: center; gap: 5px; }
+        .btc-route-box { height: 27.5mm; border-bottom: 1.2px solid #1a1a1a; display: flex; flex-direction: column; box-sizing: border-box; }
+        .btc-route-line { height: 6mm; border-bottom: 1.2px solid #1a1a1a; padding: 1px 4px; display: flex; align-items: center; gap: 4px; font-size: 7.2pt; font-weight: 700; overflow: hidden; }
+        .btc-delivery-box { flex: 1; padding: 2px 4px; display: flex; flex-direction: column; justify-content: space-between; font-size: 7pt; font-weight: 700; }
+        .btc-lorry-box { height: 27.5mm; padding: 2px 4px; display: flex; flex-direction: column; justify-content: space-between; font-size: 7.1pt; font-weight: 700; box-sizing: border-box; }
+        .btc-tiny-row { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+        .btc-main-table { display: flex; border-bottom: 1.2px solid #1a1a1a; height: 95mm; flex-shrink: 0; }
+        .btc-goods-left { width: 40%; border-right: 1.2px solid #1a1a1a; display: flex; flex-direction: column; }
+        .btc-pkg-header { display: flex; height: 15mm; border-bottom: 1.2px solid #1a1a1a; }
+        .btc-pkg-col-1 { width: 30%; border-right: 1.2px solid #1a1a1a; padding: 2px; display: flex; flex-direction: column; justify-content: space-between; text-align: center; }
+        .btc-pkg-col-2 { width: 42%; border-right: 1.2px solid #1a1a1a; padding: 2px; display: flex; flex-direction: column; justify-content: space-between; text-align: center; }
+        .btc-pkg-col-3 { width: 28%; padding: 2px; display: flex; flex-direction: column; justify-content: space-between; text-align: center; }
+        .btc-col-title { font-size: 7.2pt; font-weight: 700; line-height: 1.15; }
+        .btc-pkg-val { font-size: 8.5pt; font-weight: 700; margin-bottom: 2px; }
+        .btc-desc-header { height: 5mm; border-bottom: 1.2px solid #1a1a1a; display: flex; align-items: center; justify-content: center; font-size: 7.3pt; font-weight: 700; }
+        .btc-desc-body { flex: 1; border-bottom: 1.2px solid #1a1a1a; padding: 3px 4px; font-size: 8.2pt; font-weight: 600; line-height: 1.25; overflow: hidden; }
+        .btc-dim-header { height: 6.5mm; border-bottom: 1.2px solid #1a1a1a; display: flex; align-items: center; justify-content: center; font-size: 7.3pt; font-weight: 700; }
+        .btc-dim-grid { display: flex; height: 16mm; border-bottom: 1.2px solid #1a1a1a; }
+        .btc-dim-cell { flex: 1; border-right: 1.2px solid #1a1a1a; padding: 2px 1px; display: flex; flex-direction: column; justify-content: space-between; text-align: center; font-size: 6.8pt; font-weight: 700; line-height: 1.1; }
+        .btc-dim-cell:last-child { border-right: none; flex: 1.18; }
+        .btc-dim-val { font-size: 7.8pt; font-weight: 700; }
+        .btc-eway-box { height: 12.5mm; padding: 2px 4px; display: flex; flex-direction: column; justify-content: space-between; font-size: 7.2pt; font-weight: 700; }
+        .btc-eway-top { display: flex; justify-content: flex-end; align-items: center; gap: 6px; }
+        .btc-eway-bottom { display: flex; align-items: center; gap: 5px; }
+        .btc-goods-mid { width: 28%; border-right: 1.2px solid #1a1a1a; display: flex; flex-direction: column; }
+        .btc-wt-rate-top { display: flex; height: 27.33mm; border-bottom: 1.2px solid #1a1a1a; }
+        .btc-wt-actual { width: 40%; border-right: 1.2px solid #1a1a1a; padding: 2px; display: flex; flex-direction: column; justify-content: space-between; text-align: center; }
+        .btc-wt-charged { width: 40%; border-right: 1.2px solid #1a1a1a; padding: 2px; display: flex; flex-direction: column; justify-content: space-between; text-align: center; }
+        .btc-rate-fixed { width: 20%; padding: 2px 1px; display: flex; flex-direction: column; justify-content: space-between; text-align: center; }
+        .btc-wt-val { font-size: 8.5pt; font-weight: 700; margin-bottom: 5px; }
+        .btc-rate-val { font-size: 7.3pt; font-weight: 700; margin-bottom: 3px; }
+        .btc-distance-row { display: flex; height: 9.67mm; border-bottom: 1.2px solid #1a1a1a; }
+        .btc-distance-left { width: 80%; border-right: 1.2px solid #1a1a1a; padding: 1px 4px; display: flex; align-items: center; justify-content: space-between; font-size: 7.2pt; font-weight: 700; }
+        .btc-distance-right { width: 20%; }
+        .btc-marks-paid-box { flex: 1; display: flex; }
+        .btc-private-marks { width: 40%; border-right: 1.2px solid #1a1a1a; padding: 2px 3px; display: flex; flex-direction: column; }
+        .btc-marks-val { font-size: 7.6pt; font-weight: 600; white-space: pre-wrap; }
+        .btc-paid-specify { width: 60%; padding: 2px 3px; display: flex; flex-direction: column; justify-content: space-between; font-size: 6.6pt; line-height: 1.15; }
+        .btc-paid-title { font-weight: 600; font-size: 6.4pt; }
+        .btc-paid-rows { display: flex; flex-direction: column; gap: 2px; }
+        .btc-paid-row { display: flex; align-items: center; gap: 3px; font-weight: 700; font-size: 7pt; }
+        .btc-mr-inline { font-size: 6.4pt; color: #166534; font-weight: 700; line-height: 1.1; border-top: 1px dashed #86efac; padding-top: 1px; }
+        .btc-load-type { font-weight: 700; font-size: 7pt; }
+        .btc-charges-col { width: 32%; display: flex; flex-direction: column; }
+        .btc-charge-header { height: 8mm; border-bottom: 1.2px solid #1a1a1a; display: flex; flex-shrink: 0; }
+        .btc-charge-lbl { width: 47%; border-right: 1.2px solid #1a1a1a; display: flex; align-items: center; justify-content: center; text-align: center; font-size: 7pt; font-weight: 700; line-height: 1.05; padding: 0 2px; }
+        .btc-small-lbl { font-size: 6.2pt !important; line-height: 1.02 !important; }
+        .btc-charge-amt-head { width: 53%; display: flex; flex-direction: column; }
+        .btc-charge-amt-top { height: 50%; border-bottom: 1px solid #1a1a1a; display: flex; align-items: center; justify-content: center; font-size: 7.2pt; font-weight: 700; }
+        .btc-charge-amt-sub { height: 50%; display: flex; }
+        .btc-charge-rs-head { width: 100%; display: flex; align-items: center; justify-content: center; font-size: 7pt; font-weight: 700; }
+        .btc-charge-row { display: flex; border-bottom: 1.2px solid #1a1a1a; flex: 1; align-items: stretch; }
+        .btc-charge-row:last-child { border-bottom: none; }
+        .btc-charge-rs { width: 53%; display: flex; align-items: center; justify-content: flex-end; padding: 0 6px; font-size: 8.5pt; font-weight: 700; }
+        .btc-summary-section { display: flex; border-bottom: 1.2px solid #1a1a1a; height: 25mm; flex-shrink: 0; }
+        .btc-summary-left { width: 68%; border-right: 1.2px solid #1a1a1a; display: flex; flex-direction: column; }
+        .btc-words-row { height: 8.33mm; border-bottom: 1.2px solid #1a1a1a; padding: 1px 5px; display: flex; align-items: center; justify-content: space-between; gap: 5px; font-size: 7.2pt; font-weight: 700; }
+        .btc-words-val { flex: 1; font-size: 7.4pt; font-weight: 700; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+        .btc-tbb-tag { font-weight: 700; font-size: 7.5pt; white-space: nowrap; }
+        .btc-declared-box { flex: 1; padding: 2px 5px; display: flex; flex-direction: column; justify-content: space-around; font-size: 7.4pt; font-weight: 700; }
+        .btc-basis-opt { padding: 0 3px; border-radius: 2px; }
+        .btc-basis-opt.active { border: 1.2px solid #c8232c; color: #c8232c; font-weight: 900; }
+        .btc-summary-right { width: 32%; display: flex; flex-direction: column; }
+        .btc-summary-charge-row, .btc-summary-misc-row { display: flex; flex: 1; border-bottom: 1.2px solid #1a1a1a; }
+        .btc-summary-total-row { display: flex; flex: 1; }
+        .btc-total-val { font-size: 9pt !important; font-weight: 900 !important; }
+        .btc-footer-section { display: flex; height: 20mm; flex-shrink: 0; }
+        .btc-footer-left { width: 68%; border-right: 1.2px solid #1a1a1a; padding: 3px 5px; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+        .btc-gst-through { font-size: 7.5pt; font-weight: 700; width: 55%; }
+        .btc-gst-opt { padding: 0 2px; }
+        .btc-gst-opt.active { border: 1.2px solid #c8232c; color: #c8232c; border-radius: 2px; }
+        .btc-cheque-note { width: 45%; color: #c8232c; font-size: 6.9pt; line-height: 1.25; font-weight: 500; }
+        .btc-footer-right { width: 32%; padding: 3px 6px; display: flex; flex-direction: column; justify-content: space-between; align-items: center; text-align: center; }
+        .btc-footer-company { color: #c8232c; font-size: 9.8pt; font-weight: 700; }
+        .btc-footer-sign { font-size: 7.5pt; font-weight: 700; }
+        @page { size: A4 portrait; margin: 0; }
         @media print {
-          html,
-          body,
-          .btc-print-root {
-            background: #ffffff !important;
-            padding: 0 !important;
-            margin: 0 !important;
-          }
-
-          .no-print {
-            display: none !important;
-          }
-
-          .btc-print-area {
-            max-width: none !important;
-            margin: 0 !important;
-            padding: 0 !important;
-          }
-
-          .btc-bilty-page {
-            margin: 0 !important;
-            box-shadow: none !important;
-            width: 210mm !important;
-            height: 296mm !important;
-          }
+          html, body, .btc-print-root { background: #ffffff !important; padding: 0 !important; margin: 0 !important; }
+          .no-print { display: none !important; }
+          .btc-print-area { max-width: none !important; margin: 0 !important; padding: 0 !important; }
+          .btc-bilty-page { margin: 0 !important; box-shadow: none !important; width: 210mm !important; height: 296mm !important; }
         }
       `}</style>
 
       <div className="no-print bg-white p-4 mb-4 rounded shadow flex flex-wrap gap-4 items-center justify-center sticky top-0 z-50">
-        <label className="flex items-center gap-2 cursor-pointer font-bold text-sm">
-          <input type="checkbox" checked={copies.CONSIGNOR_COPY} onChange={(e) => setCopies({ ...copies, CONSIGNOR_COPY: e.target.checked })} /> CONSIGNOR
-        </label>
-        <label className="flex items-center gap-2 cursor-pointer font-bold text-sm">
-          <input type="checkbox" checked={copies.CONSIGNEE_COPY} onChange={(e) => setCopies({ ...copies, CONSIGNEE_COPY: e.target.checked })} /> CONSIGNEE
-        </label>
-        <label className="flex items-center gap-2 cursor-pointer font-bold text-sm">
-          <input type="checkbox" checked={copies.LORRY_COPY} onChange={(e) => setCopies({ ...copies, LORRY_COPY: e.target.checked })} /> LORRY COPY
-        </label>
-        <label className="flex items-center gap-2 cursor-pointer font-bold text-sm">
-          <input type="checkbox" checked={copies.HO_COPY} onChange={(e) => setCopies({ ...copies, HO_COPY: e.target.checked })} /> HO COPY
-        </label>
+        <label className="flex items-center gap-2 cursor-pointer font-bold text-sm"><input type="checkbox" checked={copies.CONSIGNOR_COPY} onChange={(e) => setCopies({ ...copies, CONSIGNOR_COPY: e.target.checked })} /> CONSIGNOR</label>
+        <label className="flex items-center gap-2 cursor-pointer font-bold text-sm"><input type="checkbox" checked={copies.CONSIGNEE_COPY} onChange={(e) => setCopies({ ...copies, CONSIGNEE_COPY: e.target.checked })} /> CONSIGNEE</label>
+        <label className="flex items-center gap-2 cursor-pointer font-bold text-sm"><input type="checkbox" checked={copies.LORRY_COPY} onChange={(e) => setCopies({ ...copies, LORRY_COPY: e.target.checked })} /> LORRY COPY</label>
+        <label className="flex items-center gap-2 cursor-pointer font-bold text-sm"><input type="checkbox" checked={copies.HO_COPY} onChange={(e) => setCopies({ ...copies, HO_COPY: e.target.checked })} /> HO COPY</label>
         <div className="border-l pl-4 flex items-center gap-2">
-          <label className="flex items-center gap-2 cursor-pointer font-bold text-blue-700 text-sm">
-            <input type="checkbox" checked={includeMR} onChange={(e) => setIncludeMR(e.target.checked)} /> Include MR (Money Receipt)
-          </label>
+          <label className="flex items-center gap-2 cursor-pointer font-bold text-blue-700 text-sm"><input type="checkbox" checked={includeMR} onChange={(e) => setIncludeMR(e.target.checked)} /> Include MR (Money Receipt)</label>
         </div>
         <button onClick={handlePrint} className="bg-gray-800 text-white px-4 py-2 rounded hover:bg-gray-700 font-bold text-sm">SAVE & PRINT</button>
-        <button onClick={handleWhatsAppShare} disabled={sending} className="bg-green-600 text-white px-4 py-2 rounded hover:bg-green-700 font-bold text-sm disabled:opacity-60">
-          {sending ? 'PDF Ban Rahi Hai...' : 'WhatsApp Send - PDF'}
-        </button>
+        <button onClick={handleWhatsAppShare} disabled={sending} className="bg-green-600 text-white px-4 py-2 rounded hover:bg-green-700 font-bold text-sm disabled:opacity-60">{sending ? 'PDF Ban Rahi Hai...' : 'WhatsApp Send - PDF'}</button>
         <button onClick={handleBackToList} className="bg-blue-600 text-white px-4 py-2 rounded hover:bg-blue-700 font-bold text-sm">Back to List</button>
       </div>
 
