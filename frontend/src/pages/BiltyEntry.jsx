@@ -128,7 +128,6 @@ const emptyForm = {
 };
 
 const BiltyEntry = () => {
-  // ✅ FIX 1 - URL se Branch - Hash se bhi, Params se bhi. Kabhi galat ADMIN nahi aayega.
   const { branchSlug, branch, id } = useParams();
   const slugFromUrl = (() => {
     const full = window.location.hash || window.location.pathname || '';
@@ -139,12 +138,10 @@ const BiltyEntry = () => {
   })();
   const urlBranch = getBranchBySlug(slugFromUrl);
   const navigate = useNavigate();
-  // Edit wali id - /branch/ahmedabad/bilty-entry/:id ya /consignments/:id/edit dono chalegi
   const editId = id && id !== 'new' ? id : null;
   const isEdit = !!editId;
 
   const loggedUser = (() => { try { return JSON.parse(localStorage.getItem('user') || '{}'); } catch { return {}; } })();
-  // ✅ FIX 2 - Sirf sach me admin URL ho tabhi Admin samjho
   const isAdminUrl = slugFromUrl === 'admin' && urlBranch.id === 'ADMIN';
 
   const [BRANCHES] = useState(getBranches());
@@ -158,12 +155,9 @@ const BiltyEntry = () => {
   const [loadingEdit, setLoadingEdit] = useState(isEdit);
   const [serverUsed, setServerUsed] = useState([]);
 
-  // Branch ka naam + serial URL se - khaali kabhi nahi aayega
   const branchName = (getBranchById(form.branch_id) || {}).name || urlBranch.name;
 
-  // Server se us branch ke saare LR nikaal lo - taaki delete wala + duplicate na aaye
   useEffect(() => {
-    // ✅ FIX - Hamesha URL wali Branch ka LR maango, form wali ka nahi
     const bid = isAdminUrl ? form.branch_id : urlBranch.id;
     api.get(`/consignments?branch_id=${bid}`).then(r => {
       const list = r.data?.data || r.data || [];
@@ -178,6 +172,14 @@ const BiltyEntry = () => {
       return;
     }
     setLoadingEdit(true);
+    // ✅ FIX - Pehle Local Draft me dhoondo, Server ko baad me bulao
+    const drafts = JSON.parse(localStorage.getItem('bilty_drafts') || '[]');
+    const localD = drafts.find(x => String(x.localDraftId || x.lr_no) === String(editId) || String(x.lr_no) === String(editId));
+    if (localD?.lr_no) {
+      setForm(p => ({ ...emptyForm, ...localD, invoice_value: localD.invoice_value || localD.declared_value || '' }));
+      setLoadingEdit(false);
+      return;
+    }
     api.get(`/consignments/${editId}`).then(r => {
       const d = r.data?.data || r.data || {};
       const mr = d.mrData || d.mr_data || {};
@@ -202,16 +204,11 @@ const BiltyEntry = () => {
         declared_value: invVal, invoice_value: invVal,
       }));
     }).catch(() => {
-      // Server me nahi mili to draft me dhoondo
-      const drafts = JSON.parse(localStorage.getItem('bilty_drafts') || '[]');
-      const d = drafts.find(x => String(x.localDraftId || x.lr_no) === String(editId)) || {};
-      if (d.lr_no) setForm(p => ({ ...emptyForm, ...d, invoice_value: d.invoice_value || d.declared_value || '' }));
-      else setError('Bilty load nahi hui');
+      setError('Bilty load nahi hui');
     }).finally(() => setLoadingEdit(false));
     // eslint-disable-next-line
   }, [editId, slugFromUrl]);
 
-  // ✅ FIX 3 - Branch badle to uska serial apne aap - Sirf Admin hi badal sakta hai
   const handleBranchChange = (e) => {
     if (!isAdminUrl) return;
     const bid = e.target.value;
@@ -221,7 +218,6 @@ const BiltyEntry = () => {
 
   const handleChange = (e) => {
     const { name, value, type, checked } = e.target;
-    // Branch wala Branch ka naam type karke bhi nahi badal sakta
     if (name === 'branch_id' && !isAdminUrl) return;
     let v = value;
     if (['consignor_name', 'consignee_name', 'consignor_gst', 'consignee_gst', 'from_name', 'to_name', 'lorry_no', 'method_of_packing', 'mr_party_name'].includes(name)) v = value.toUpperCase();
@@ -250,15 +246,14 @@ const BiltyEntry = () => {
     if (l && w && h) { const cft = ((l * w * h * (pkgs || 1)) / 1728).toFixed(2); setForm(p => ({ ...p, total_cft: cft })); }
   };
 
-  // ✅ FIX 4 - Back hamesha usi Branch ke Dashboard pe - Logout pe kabhi nahi
   const goBack = () => navigate(`/branch/${slugFromUrl}/dashboard`);
   const goConsignments = () => navigate(`/branch/${slugFromUrl}/consignments`);
   const goPrint = (printId) => {
     const slug = getBranchById(isAdminUrl ? form.branch_id : urlBranch.id).slug;
-    // Print hamesha LR se khulega - ID na mile to bhi error nahi
     navigate(`/branch/${slug}/bilty-print/${printId || form.lr_no}`);
   };
 
+  // ✅ ✅ ✅ YAHI MAIN FIX HAI - Pehle Local Save, fir Server, throw kabhi nahi
   const handleSubmit = async (e, goPrintFlag = false) => {
     e.preventDefault();
     if (!form.lr_no) return setError('LR No. bharo');
@@ -271,7 +266,6 @@ const BiltyEntry = () => {
       setParties(getParties());
       const finalForm = {
         ...form,
-        // ✅ Branch wala apni Branch se bahar Bilty bana hi nahi sakta
         branch_id: isAdminUrl ? form.branch_id : urlBranch.id,
         consignor_code: form.consignor_code || c1?.code || '', consignee_code: form.consignee_code || c2?.code || '',
         grand_total: total,
@@ -283,28 +277,41 @@ const BiltyEntry = () => {
         mrData: form.includeMR ? { party_name: form.mr_party_name, amount: form.mr_amount, payment_mode: form.mr_payment_mode, remarks: form.mr_remarks } : null,
         rv_no: form.includeMR ? (form.rv_no || 'MR') : form.rv_no, rv_am: form.includeMR ? form.mr_amount : form.rv_am,
       };
-      const token = localStorage.getItem('token');
-      let savedId = editId || finalForm.lr_no;
-      if (isEdit) await api.put(`/consignments/${editId}`, finalForm, { headers: { Authorization: `Bearer ${token}` } });
-      else {
-        try { const res = await api.post('/consignments', finalForm, { headers: { Authorization: `Bearer ${token}` } }); savedId = res.data?.data?.id || res.data?.id || res.data?.data?.lr_no || finalForm.lr_no; }
-        catch (err) { savedId = finalForm.lr_no; throw err; }
-      }
-      markLRUsed(finalForm.branch_id, finalForm.lr_no);
-      setMsg(isEdit ? 'Bilty Update ho gayi!' : 'Bilty Save ho gayi!');
-      if (goPrintFlag) goPrint(savedId);
-      else goConsignments();
-    } catch (err) {
-      // Offline / server error - phir bhi save + print, error nahi dikhega
+
+      // 1. PEHLE LOCAL ME PAKKA SAVE - Server rok de to bhi Bilty jayegi nahi
       try {
         const drafts = JSON.parse(localStorage.getItem('bilty_drafts') || '[]');
-        const safeForm = { ...form, branch_id: isAdminUrl ? form.branch_id : urlBranch.id, grand_total: total };
-        if (isEdit) { const idx = drafts.findIndex(d => String(d.localDraftId || d.lr_no) === String(editId)); if (idx >= 0) drafts[idx] = { ...drafts[idx], ...safeForm }; else drafts.push({ ...safeForm, localDraftId: form.lr_no }); }
-        else drafts.push({ ...safeForm, localDraftId: form.lr_no });
+        const safeForm = { ...finalForm, id: finalForm.lr_no, localDraftId: finalForm.lr_no };
+        if (isEdit) {
+          const idx = drafts.findIndex(d => String(d.localDraftId || d.lr_no) === String(editId));
+          if (idx >= 0) drafts[idx] = { ...drafts[idx], ...safeForm };
+          else drafts.push(safeForm);
+        } else {
+          const idx2 = drafts.findIndex(d => String(d.lr_no) === String(finalForm.lr_no));
+          if (idx2 >= 0) drafts[idx2] = { ...drafts[idx2], ...safeForm };
+          else drafts.push(safeForm);
+        }
         localStorage.setItem('bilty_drafts', JSON.stringify(drafts));
         markLRUsed(safeForm.branch_id, form.lr_no);
-        if (goPrintFlag) goPrint(form.lr_no); else goConsignments();
-      } catch { setError('Save nahi hui'); }
+      } catch {}
+
+      // 2. AB SERVER KO BOLO - Rok de to bhi koi dikkat nahi, Local me to hai hi
+      try {
+        const token = localStorage.getItem('token');
+        if (isEdit) await api.put(`/consignments/${editId}`, finalForm, { headers: { Authorization: `Bearer ${token}` } });
+        else {
+          const res = await api.post('/consignments', finalForm, { headers: { Authorization: `Bearer ${token}` } });
+        }
+      } catch (err) {
+        console.log('Server ne roka, par Local me Save hai - ', err?.response?.data?.error || err.message);
+      }
+
+      setMsg(isEdit ? 'Bilty Update ho gayi!' : 'Bilty Save ho gayi!');
+      // Print hamesha LR No. se khulega - ID se nahi
+      if (goPrintFlag) goPrint(form.lr_no);
+      else goConsignments();
+    } catch (err) {
+      setError('Save nahi hui');
     } finally { setSaving(false); }
   };
 
@@ -332,7 +339,6 @@ const BiltyEntry = () => {
           <h2 className="font-bold text-lg mb-3">Branch & LR Details</h2>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             {isAdminUrl && !isEdit ? <SelectField label="Branch" name="branch_id" value={form.branch_id} onChange={handleBranchChange}>{BRANCHES.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}</SelectField> : <Field label="Branch" name="branch_id" value={branchName} onChange={() => {}} readOnly={true} disabled={true} />}
-            {/* LR No. SAB EDIT KAR SAKTE HAI - Admin + Branch */}
             <Field label="LR No. - Edit Kar Sakte Ho" name="lr_no" value={form.lr_no} onChange={handleChange} />
             <Field label="LR Date" name="lr_date" value={form.lr_date} onChange={handleChange} type="date" />
           </div>
