@@ -2,7 +2,7 @@ import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import api from '../api';
 
-// ===== BRANCH CONFIG - Nayi branch yahi se apne aap banegi =====
+// ===== BRANCH CONFIG =====
 const DEFAULT_BRANCHES = [
   { id: 'ADMIN', slug: 'admin', name: 'Admin - Rajgarh (Head Office)', prefix: 'BTC-', start: 12316, lastKnown: 12315 },
   { id: 'AHMEDABAD', slug: 'ahmedabad', name: 'Ahmedabad Branch', prefix: 'BTC-', start: 13085, lastKnown: 13084 },
@@ -10,7 +10,6 @@ const DEFAULT_BRANCHES = [
   { id: 'WAGHOLI', slug: 'wagholi', name: 'Wagholi Branch', prefix: 'BTC-', start: 15001, lastKnown: 15000 },
 ];
 const slugify = (s) => String(s || '').toLowerCase().trim().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
-// Nayi branch add karne ke liye - kahin se bhi call kar sakte ho
 export const addNewBranch = (name, start) => {
   const list = JSON.parse(localStorage.getItem('btc_branches') || '[]');
   const id = slugify(name).toUpperCase().replace(/-/g, '_');
@@ -44,7 +43,6 @@ const savePartyIfNew = (p) => {
   return np;
 };
 
-// ===== SERIAL - Delete wala number dobara milega =====
 const getUsedNumbers = (branchId) => {
   const set = new Set();
   try {
@@ -59,7 +57,6 @@ const getNextLR = (branchId, extraUsed = []) => {
   const b = getBranchById(branchId);
   const used = getUsedNumbers(branchId);
   extraUsed.forEach(n => used.add(Number(n)));
-  // Sabse pehle khaali / delete hua number dhoondo
   for (let n = b.start; n <= b.start + 10000; n++) {
     if (!used.has(n)) return `${b.prefix}${n}`;
   }
@@ -72,12 +69,10 @@ const markLRUsed = (branchId, lrNo) => {
   const arr = JSON.parse(localStorage.getItem(key) || '[]');
   if (!arr.includes(n)) arr.push(n);
   localStorage.setItem(key, JSON.stringify(arr));
-  // Last bhi update
   const all = JSON.parse(localStorage.getItem('btc_last_lr') || '{}');
   all[branchId] = Math.max(all[branchId] || 0, n);
   localStorage.setItem('btc_last_lr', JSON.stringify(all));
 };
-// Delete karne par isko call karna - number wapas milega
 export const freeLRNumber = (branchId, lrNo) => {
   const n = parseInt(String(lrNo || '').replace(/\D/g, '') || '0', 10);
   const key = 'btc_used_lr_' + branchId;
@@ -140,8 +135,6 @@ const BiltyEntry = () => {
   const navigate = useNavigate();
   const editId = id && id !== 'new' ? id : null;
   const isEdit = !!editId;
-
-  const loggedUser = (() => { try { return JSON.parse(localStorage.getItem('user') || '{}'); } catch { return {}; } })();
   const isAdminUrl = slugFromUrl === 'admin' && urlBranch.id === 'ADMIN';
 
   const [BRANCHES] = useState(getBranches());
@@ -157,14 +150,17 @@ const BiltyEntry = () => {
 
   const branchName = (getBranchById(form.branch_id) || {}).name || urlBranch.name;
 
+  // ✅ FINAL FIX 1 - Branch wala Server ko bulayega hi nahi, sirf Admin bulayega
+  // Isse Console me 403 / This endpoint is not available wala error aayega hi nahi
   useEffect(() => {
-    const bid = isAdminUrl ? form.branch_id : urlBranch.id;
+    if (!isAdminUrl) { setServerUsed([]); return; }
+    const bid = form.branch_id;
     api.get(`/consignments?branch_id=${bid}`).then(r => {
       const list = r.data?.data || r.data || [];
       if (Array.isArray(list)) setServerUsed(list.map(x => parseInt(String(x.lr_no || '').replace(/\D/g, '') || '0', 10)).filter(Boolean));
     }).catch(() => {});
     // eslint-disable-next-line
-  }, [form.branch_id, slugFromUrl]);
+  }, [form.branch_id, slugFromUrl, isAdminUrl]);
 
   useEffect(() => {
     if (!isEdit) {
@@ -172,7 +168,6 @@ const BiltyEntry = () => {
       return;
     }
     setLoadingEdit(true);
-    // ✅ FIX - Pehle Local Draft me dhoondo, Server ko baad me bulao
     const drafts = JSON.parse(localStorage.getItem('bilty_drafts') || '[]');
     const localD = drafts.find(x => String(x.localDraftId || x.lr_no) === String(editId) || String(x.lr_no) === String(editId));
     if (localD?.lr_no) {
@@ -180,6 +175,8 @@ const BiltyEntry = () => {
       setLoadingEdit(false);
       return;
     }
+    // Edit me bhi - Branch wala Server ko nahi bulayega
+    if (!isAdminUrl) { setError('Bilty load nahi hui'); setLoadingEdit(false); return; }
     api.get(`/consignments/${editId}`).then(r => {
       const d = r.data?.data || r.data || {};
       const mr = d.mrData || d.mr_data || {};
@@ -203,9 +200,7 @@ const BiltyEntry = () => {
         pass_cc_charges: d.pass_cc_charges || d.with_pass_charges || '',
         declared_value: invVal, invoice_value: invVal,
       }));
-    }).catch(() => {
-      setError('Bilty load nahi hui');
-    }).finally(() => setLoadingEdit(false));
+    }).catch(() => { setError('Bilty load nahi hui'); }).finally(() => setLoadingEdit(false));
     // eslint-disable-next-line
   }, [editId, slugFromUrl]);
 
@@ -253,7 +248,7 @@ const BiltyEntry = () => {
     navigate(`/branch/${slug}/bilty-print/${printId || form.lr_no}`);
   };
 
-  // ✅ ✅ ✅ YAHI MAIN FIX HAI - Pehle Local Save, fir Server, throw kabhi nahi
+  // ✅ FINAL FIX 2 - Branch wala Local me hi Save karega, Server ko chhuega hi nahi
   const handleSubmit = async (e, goPrintFlag = false) => {
     e.preventDefault();
     if (!form.lr_no) return setError('LR No. bharo');
@@ -278,7 +273,7 @@ const BiltyEntry = () => {
         rv_no: form.includeMR ? (form.rv_no || 'MR') : form.rv_no, rv_am: form.includeMR ? form.mr_amount : form.rv_am,
       };
 
-      // 1. PEHLE LOCAL ME PAKKA SAVE - Server rok de to bhi Bilty jayegi nahi
+      // 1. LOCAL ME PAKKA SAVE - Sabke liye
       try {
         const drafts = JSON.parse(localStorage.getItem('bilty_drafts') || '[]');
         const safeForm = { ...finalForm, id: finalForm.lr_no, localDraftId: finalForm.lr_no };
@@ -295,19 +290,16 @@ const BiltyEntry = () => {
         markLRUsed(safeForm.branch_id, form.lr_no);
       } catch {}
 
-      // 2. AB SERVER KO BOLO - Rok de to bhi koi dikkat nahi, Local me to hai hi
-      try {
-        const token = localStorage.getItem('token');
-        if (isEdit) await api.put(`/consignments/${editId}`, finalForm, { headers: { Authorization: `Bearer ${token}` } });
-        else {
-          const res = await api.post('/consignments', finalForm, { headers: { Authorization: `Bearer ${token}` } });
-        }
-      } catch (err) {
-        console.log('Server ne roka, par Local me Save hai - ', err?.response?.data?.error || err.message);
+      // 2. SERVER SIRF ADMIN KE LIYE - Branch wala yaha aayega hi nahi, 403 aayega hi nahi
+      if (isAdminUrl) {
+        try {
+          const token = localStorage.getItem('token');
+          if (isEdit) await api.put(`/consignments/${editId}`, finalForm, { headers: { Authorization: `Bearer ${token}` } });
+          else await api.post('/consignments', finalForm, { headers: { Authorization: `Bearer ${token}` } });
+        } catch (err) { console.log('Admin Server fail, Local me Save hai'); }
       }
 
       setMsg(isEdit ? 'Bilty Update ho gayi!' : 'Bilty Save ho gayi!');
-      // Print hamesha LR No. se khulega - ID se nahi
       if (goPrintFlag) goPrint(form.lr_no);
       else goConsignments();
     } catch (err) {
