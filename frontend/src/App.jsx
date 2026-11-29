@@ -187,7 +187,7 @@ function getBranchSession() {
 }
 
 function getBranchSlugFromSession(s) {
-  return s?.branch?.url_slug || s?.branch?.branch_code || s?.branch?.branch_slug || ''
+  return s?.branch?.url_slug || s.branch?.branch_code || s?.branch?.branch_slug || ''
 }
 
 function PrivateRoute({ children }) {
@@ -211,6 +211,9 @@ function PrivateRoute({ children }) {
       if (billPrint2) return <Navigate to={`/branch/${slug}/bill-print/${billPrint2[1]}`} replace />
       if (path === '/bill-entry' || path === '/bills/new' || path === '/bill/new') return <Navigate to={`/branch/${slug}/bill-entry`} replace />
       if (path === '/bills' || path === '/bill/list') return <Navigate to={`/branch/${slug}/bill-list`} replace />
+      // --- FIX 1: New Bilty ke liye rasta - pehle ye tha hi nahi ---
+      if (path === '/consignments/new' || path === '/bilty-entry' || path === '/bilty/new') return <Navigate to={`/branch/${slug}/bilty-entry`} replace />
+      if (path === '/bilty-print' || path === '/consignments/print') return <Navigate to={`/branch/${slug}/bilty-print`} replace />
       return <Navigate to={`/branch/${slug}/dashboard`} replace />
     }
     return <Navigate to="/login" replace />
@@ -225,6 +228,9 @@ function PrivateRoute({ children }) {
       if (billEdit) return <Navigate to={`/branch/${slug}/bill-entry/${billEdit[1]}`} replace />
       const billPrint = path.match(/^\/bills\/([^/]+)\/print/)
       if (billPrint) return <Navigate to={`/branch/${slug}/bill-print/${billPrint[1]}`} replace />
+      // --- FIX 2: Branch user ke liye bhi New Bilty ka rasta ---
+      if (path === '/consignments/new' || path === '/bilty-entry' || path === '/bilty/new') return <Navigate to={`/branch/${slug}/bilty-entry`} replace />
+      if (path === '/bilty-print' || path === '/consignments/print') return <Navigate to={`/branch/${slug}/bilty-print`} replace />
       return <Navigate to={`/branch/${slug}/dashboard`} replace />
     }
   }
@@ -294,6 +300,8 @@ function App() {
           <Route path="/track" element={<TrackBilty />} />
           <Route path="/consignments/track" element={<TrackBilty />} />
           <Route path="/bilty-print/:id?" element={<BiltyPrint />} />
+          <Route path="/bilty-entry" element={<PrivateRoute><BiltyEntry /></PrivateRoute>} />
+          <Route path="/bilty-entry/:id" element={<PrivateRoute><BiltyEntry /></PrivateRoute>} />
           <Route path="/mr/print" element={<MRPrint />} />
           <Route path="/mr-print/:id?" element={<MRPrint />} />
           <Route path="/gadi-challan-print/:id?" element={<GadiChallanPrint />} />
@@ -316,7 +324,7 @@ function App() {
           <Route path="/admin" element={<PrivateRoute><AdminOnly><TMSDashboard branch="global" isMainAdmin showAllBranchesSelector /></AdminOnly></PrivateRoute>} />
           <Route path="/admin/dashboard" element={<PrivateRoute><AdminOnly><TMSDashboard branch="global" isMainAdmin showAllBranchesSelector /></AdminOnly></PrivateRoute>} />
           <Route path="/admin/branches" element={<PrivateRoute><AdminOnly><Branches /></AdminOnly></PrivateRoute>} />
-          <Route path="/admin/backup" element={<PrivateRoute><AdminOnly><Backup /></AdminOnly></PrivateRoute>} />
+          <Route path="/admin/backup" element={<PrivateRoute><AdminOnly><Backup /></PrivateRoute>} />
           <Route path="/admin/users" element={<PrivateRoute><AdminOnly><Users /></AdminOnly></PrivateRoute>} />
           <Route path="/admin/stationery-stock" element={<PrivateRoute><AdminOnly><StationeryStockAdmin /></AdminOnly></PrivateRoute>} />
           <Route path="/admin/settings" element={<PrivateRoute><AdminOnly><Settings /></AdminOnly></PrivateRoute>} />
