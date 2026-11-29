@@ -53,7 +53,6 @@ const Expenses = lazy(() => import('./pages/Expenses'))
 const BranchLayout = lazy(() => import('./components/BranchLayout'))
 const BranchFeatureNotice = lazy(() => import('./pages/BranchFeatureNotice'))
 
-// --- ALL 40 MODULES MAPPED ---
 const branchPages = {
   'dashboard': TMSDashboard,
   'bilty-entry': BiltyEntry,
@@ -211,7 +210,6 @@ function PrivateRoute({ children }) {
       if (billPrint2) return <Navigate to={`/branch/${slug}/bill-print/${billPrint2[1]}`} replace />
       if (path === '/bill-entry' || path === '/bills/new' || path === '/bill/new') return <Navigate to={`/branch/${slug}/bill-entry`} replace />
       if (path === '/bills' || path === '/bill/list') return <Navigate to={`/branch/${slug}/bill-list`} replace />
-      // --- FIX 1: New Bilty ke liye rasta - pehle ye tha hi nahi ---
       if (path === '/consignments/new' || path === '/bilty-entry' || path === '/bilty/new') return <Navigate to={`/branch/${slug}/bilty-entry`} replace />
       if (path === '/bilty-print' || path === '/consignments/print') return <Navigate to={`/branch/${slug}/bilty-print`} replace />
       return <Navigate to={`/branch/${slug}/dashboard`} replace />
@@ -228,7 +226,6 @@ function PrivateRoute({ children }) {
       if (billEdit) return <Navigate to={`/branch/${slug}/bill-entry/${billEdit[1]}`} replace />
       const billPrint = path.match(/^\/bills\/([^/]+)\/print/)
       if (billPrint) return <Navigate to={`/branch/${slug}/bill-print/${billPrint[1]}`} replace />
-      // --- FIX 2: Branch user ke liye bhi New Bilty ka rasta ---
       if (path === '/consignments/new' || path === '/bilty-entry' || path === '/bilty/new') return <Navigate to={`/branch/${slug}/bilty-entry`} replace />
       if (path === '/bilty-print' || path === '/consignments/print') return <Navigate to={`/branch/${slug}/bilty-print`} replace />
       return <Navigate to={`/branch/${slug}/dashboard`} replace />
@@ -299,12 +296,16 @@ function App() {
           <Route path="/admin/login" element={<Login />} />
           <Route path="/track" element={<TrackBilty />} />
           <Route path="/consignments/track" element={<TrackBilty />} />
-          <Route path="/bilty-print/:id?" element={<BiltyPrint />} />
+          {/* FIX: :id? hata diya - ab 2 alag route hai, isse red X nahi aayega */}
+          <Route path="/bilty-print" element={<BiltyPrint />} />
+          <Route path="/bilty-print/:id" element={<BiltyPrint />} />
           <Route path="/bilty-entry" element={<PrivateRoute><BiltyEntry /></PrivateRoute>} />
           <Route path="/bilty-entry/:id" element={<PrivateRoute><BiltyEntry /></PrivateRoute>} />
           <Route path="/mr/print" element={<MRPrint />} />
-          <Route path="/mr-print/:id?" element={<MRPrint />} />
-          <Route path="/gadi-challan-print/:id?" element={<GadiChallanPrint />} />
+          <Route path="/mr-print" element={<MRPrint />} />
+          <Route path="/mr-print/:id" element={<MRPrint />} />
+          <Route path="/gadi-challan-print" element={<GadiChallanPrint />} />
+          <Route path="/gadi-challan-print/:id" element={<GadiChallanPrint />} />
           <Route path="/pod-upload" element={<PODUpload />} />
           <Route path="/pod-view" element={<PODView />} />
           <Route path="/public/pod-view" element={<PODView />} />
@@ -324,7 +325,7 @@ function App() {
           <Route path="/admin" element={<PrivateRoute><AdminOnly><TMSDashboard branch="global" isMainAdmin showAllBranchesSelector /></AdminOnly></PrivateRoute>} />
           <Route path="/admin/dashboard" element={<PrivateRoute><AdminOnly><TMSDashboard branch="global" isMainAdmin showAllBranchesSelector /></AdminOnly></PrivateRoute>} />
           <Route path="/admin/branches" element={<PrivateRoute><AdminOnly><Branches /></AdminOnly></PrivateRoute>} />
-          <Route path="/admin/backup" element={<PrivateRoute><AdminOnly><Backup /></PrivateRoute>} />
+          <Route path="/admin/backup" element={<PrivateRoute><AdminOnly><Backup /></AdminOnly></PrivateRoute>} />
           <Route path="/admin/users" element={<PrivateRoute><AdminOnly><Users /></AdminOnly></PrivateRoute>} />
           <Route path="/admin/stationery-stock" element={<PrivateRoute><AdminOnly><StationeryStockAdmin /></AdminOnly></PrivateRoute>} />
           <Route path="/admin/settings" element={<PrivateRoute><AdminOnly><Settings /></AdminOnly></PrivateRoute>} />
