@@ -34,12 +34,10 @@ const normalizePrintBasis = (d) => {
   return raw || '';
 };
 
-const splitRsPs = (val) => {
+const formatRs = (val) => {
   const num = parseFloat(val);
-  if (!val || Number.isNaN(num) || num === 0) return { rs: '', ps: '' };
-  const fixed = num.toFixed(2);
-  const [rs, ps] = fixed.split('.');
-  return { rs, ps };
+  if (!val || Number.isNaN(num) || num === 0) return '';
+  return Number.isInteger(num) ? String(num) : num.toFixed(2).replace(/\.00$/, '');
 };
 
 const numberToIndianWords = (num) => {
@@ -380,21 +378,8 @@ const BiltyPrint = () => {
   const basis = normalizePrintBasis(data);
   const gstThroughVal = String(data.gst_through || '').trim().toUpperCase();
 
-  const chFreight = splitRsPs(data.freight);
-  const chAoc = splitRsPs(data.aoc_percent);
-  const chEov = splitRsPs(data.eov_charges);
-  const chCover = splitRsPs(data.cover_charges);
-  const chMaterial = splitRsPs(data.material_mgmt_ch || data.material_charges);
-  const chCollect = splitRsPs(data.collection_charges);
-  const chDoor = splitRsPs(data.door_dly_charges);
-  const chPass = splitRsPs(data.pass_cc_charges || data.with_pass_charges);
-  const chEnroute = splitRsPs(data.enroute_charges);
-  const chStat = splitRsPs(data.statistical_charges);
-  const chMisc = splitRsPs(data.misc_charges);
-  const chTotal = splitRsPs(total);
-
-  const BiltySheet = ({ copyLabel }) => (
-    <div className="btc-bilty-page">
+  const BiltySheet = ({ copyLabel, copyTheme }) => (
+    <div className={`btc-bilty-page ${copyTheme}`}>
       <div className="btc-bilty-frame">
 
         {/* 1. HEADER */}
@@ -732,7 +717,7 @@ const BiltyPrint = () => {
             </div>
           </div>
 
-          {/* Right 32%: CHARGES TABLE */}
+          {/* Right 32%: CHARGES TABLE (ONLY Rs., ALL BOXES EQUAL SIZE) */}
           <div className="btc-charges-col">
             <div className="btc-charge-header">
               <div className="btc-charge-lbl" style={{ fontSize: '7.4pt' }}>CHARGES</div>
@@ -740,55 +725,45 @@ const BiltyPrint = () => {
                 <div className="btc-charge-amt-top">Amount</div>
                 <div className="btc-charge-amt-sub">
                   <div className="btc-charge-rs-head">Rs.</div>
-                  <div className="btc-charge-ps-head">Ps.</div>
                 </div>
               </div>
             </div>
 
             <div className="btc-charge-row">
               <div className="btc-charge-lbl">FREIGHT</div>
-              <div className="btc-charge-rs">{chFreight.rs}</div>
-              <div className="btc-charge-ps">{chFreight.ps}</div>
+              <div className="btc-charge-rs">{formatRs(data.freight)}</div>
             </div>
             <div className="btc-charge-row">
               <div className="btc-charge-lbl">A.O.C. %</div>
-              <div className="btc-charge-rs">{chAoc.rs}</div>
-              <div className="btc-charge-ps">{chAoc.ps}</div>
+              <div className="btc-charge-rs">{formatRs(data.aoc_percent)}</div>
             </div>
             <div className="btc-charge-row">
-              <div className="btc-charge-lbl">EOV<br />CHARGES</div>
-              <div className="btc-charge-rs">{chEov.rs}</div>
-              <div className="btc-charge-ps">{chEov.ps}</div>
+              <div className="btc-charge-lbl">EOV CHARGES</div>
+              <div className="btc-charge-rs">{formatRs(data.eov_charges)}</div>
             </div>
             <div className="btc-charge-row">
-              <div className="btc-charge-lbl">COVER<br />CHARGES</div>
-              <div className="btc-charge-rs">{chCover.rs}</div>
-              <div className="btc-charge-ps">{chCover.ps}</div>
+              <div className="btc-charge-lbl">COVER CHARGES</div>
+              <div className="btc-charge-rs">{formatRs(data.cover_charges)}</div>
             </div>
             <div className="btc-charge-row">
               <div className="btc-charge-lbl btc-small-lbl">MATERIAL<br />MGMT CH</div>
-              <div className="btc-charge-rs">{chMaterial.rs}</div>
-              <div className="btc-charge-ps">{chMaterial.ps}</div>
+              <div className="btc-charge-rs">{formatRs(data.material_mgmt_ch || data.material_charges)}</div>
             </div>
             <div className="btc-charge-row">
               <div className="btc-charge-lbl btc-small-lbl">COLLECTION<br />CHARGES</div>
-              <div className="btc-charge-rs">{chCollect.rs}</div>
-              <div className="btc-charge-ps">{chCollect.ps}</div>
+              <div className="btc-charge-rs">{formatRs(data.collection_charges)}</div>
             </div>
             <div className="btc-charge-row">
               <div className="btc-charge-lbl btc-small-lbl">DOOR DLY<br />CHARGES</div>
-              <div className="btc-charge-rs">{chDoor.rs}</div>
-              <div className="btc-charge-ps">{chDoor.ps}</div>
+              <div className="btc-charge-rs">{formatRs(data.door_dly_charges)}</div>
             </div>
-            <div className="btc-charge-row btc-tall-charge">
-              <div className="btc-charge-lbl btc-small-lbl">WITH<br />PASS/CC<br />ATTACH CH.</div>
-              <div className="btc-charge-rs">{chPass.rs}</div>
-              <div className="btc-charge-ps">{chPass.ps}</div>
+            <div className="btc-charge-row">
+              <div className="btc-charge-lbl btc-small-lbl">WITH PASS/CC<br />ATTACH CH.</div>
+              <div className="btc-charge-rs">{formatRs(data.pass_cc_charges || data.with_pass_charges)}</div>
             </div>
             <div className="btc-charge-row">
               <div className="btc-charge-lbl">ENROUTE<br />CHARGES</div>
-              <div className="btc-charge-rs">{chEnroute.rs}</div>
-              <div className="btc-charge-ps">{chEnroute.ps}</div>
+              <div className="btc-charge-rs">{formatRs(data.enroute_charges)}</div>
             </div>
           </div>
         </div>
@@ -825,23 +800,20 @@ const BiltyPrint = () => {
           <div className="btc-summary-right">
             <div className="btc-summary-charge-row">
               <div className="btc-charge-lbl btc-small-lbl">STATISTICAL<br />CHARGES</div>
-              <div className="btc-charge-rs">{chStat.rs}</div>
-              <div className="btc-charge-ps">{chStat.ps}</div>
+              <div className="btc-charge-rs">{formatRs(data.statistical_charges)}</div>
             </div>
             <div className="btc-summary-misc-row">
               <div className="btc-charge-lbl">MISC.<br />CHARGES</div>
-              <div className="btc-charge-rs">{chMisc.rs}</div>
-              <div className="btc-charge-ps">{chMisc.ps}</div>
+              <div className="btc-charge-rs">{formatRs(data.misc_charges)}</div>
             </div>
             <div className="btc-summary-total-row">
               <div className="btc-charge-lbl" style={{ fontSize: '7.2pt' }}>GRAND TOTAL</div>
-              <div className="btc-charge-rs btc-total-val">{chTotal.rs}</div>
-              <div className="btc-charge-ps btc-total-val">{chTotal.ps}</div>
+              <div className="btc-charge-rs btc-total-val">{formatRs(total)}</div>
             </div>
           </div>
         </div>
 
-        {/* 8. FOOTER */}
+        {/* 8. FOOTER (COMPACT HEIGHT) */}
         <div className="btc-footer-section">
           <div className="btc-footer-left">
             <div className="btc-gst-through">
@@ -883,13 +855,38 @@ const BiltyPrint = () => {
           height: 296mm;
           background: #ffffff;
           margin: 0 auto 24px;
-          padding: 10mm 11mm;
+          padding: 14mm 11mm;
           box-sizing: border-box;
           box-shadow: 0 6px 24px rgba(0, 0, 0, 0.16);
           font-family: Arial, Helvetica, sans-serif;
           color: #111111;
           page-break-after: always;
           overflow: hidden;
+          -webkit-print-color-adjust: exact !important;
+          print-color-adjust: exact !important;
+        }
+
+        /* COPY-WISE BACKGROUND COLORS */
+        .btc-copy-consignor {
+          background-color: #ffffff !important;
+        }
+        .btc-copy-consignee {
+          background-color: #f5dfe4 !important; /* Maroon tint */
+        }
+        .btc-copy-consignee .btc-copy-type-box {
+          color: #7b112c !important;
+        }
+        .btc-copy-lorry {
+          background-color: #fde2e2 !important; /* Red tint */
+        }
+        .btc-copy-lorry .btc-copy-type-box {
+          color: #b91c1c !important;
+        }
+        .btc-copy-ho {
+          background-color: #e6f0fc !important; /* Light Blue tint */
+        }
+        .btc-copy-ho .btc-copy-type-box {
+          color: #1d4ed8 !important;
         }
 
         .btc-bilty-page:last-child {
@@ -904,6 +901,7 @@ const BiltyPrint = () => {
           flex-direction: column;
           box-sizing: border-box;
           overflow: hidden;
+          background: transparent;
         }
 
         .btc-val {
@@ -921,7 +919,7 @@ const BiltyPrint = () => {
         .btc-header-row {
           display: flex;
           border-bottom: 1.2px solid #1a1a1a;
-          height: 25.5mm;
+          height: 25mm;
           flex-shrink: 0;
         }
 
@@ -1047,7 +1045,7 @@ const BiltyPrint = () => {
         .btc-row-3 {
           display: flex;
           border-bottom: 1.2px solid #1a1a1a;
-          height: 33mm;
+          height: 34.5mm;
           flex-shrink: 0;
         }
 
@@ -1111,7 +1109,7 @@ const BiltyPrint = () => {
         }
 
         .btc-issuing-box {
-          height: 12.5mm;
+          height: 13mm;
           border-bottom: 1.2px solid #1a1a1a;
           padding: 2px 4px;
           display: flex;
@@ -1184,7 +1182,7 @@ const BiltyPrint = () => {
 
         .btc-consignor-block,
         .btc-consignee-block {
-          height: 24.5mm;
+          height: 27.5mm;
           padding: 2px 5px;
           display: flex;
           flex-direction: column;
@@ -1259,7 +1257,7 @@ const BiltyPrint = () => {
         }
 
         .btc-route-box {
-          height: 24.5mm;
+          height: 27.5mm;
           border-bottom: 1.2px solid #1a1a1a;
           display: flex;
           flex-direction: column;
@@ -1267,7 +1265,7 @@ const BiltyPrint = () => {
         }
 
         .btc-route-line {
-          height: 5.5mm;
+          height: 6mm;
           border-bottom: 1.2px solid #1a1a1a;
           padding: 1px 4px;
           display: flex;
@@ -1289,7 +1287,7 @@ const BiltyPrint = () => {
         }
 
         .btc-lorry-box {
-          height: 24.5mm;
+          height: 27.5mm;
           padding: 2px 4px;
           display: flex;
           flex-direction: column;
@@ -1310,7 +1308,7 @@ const BiltyPrint = () => {
         .btc-main-table {
           display: flex;
           border-bottom: 1.2px solid #1a1a1a;
-          height: 84.5mm;
+          height: 95mm;
           flex-shrink: 0;
         }
 
@@ -1323,7 +1321,7 @@ const BiltyPrint = () => {
 
         .btc-pkg-header {
           display: flex;
-          height: 14.5mm;
+          height: 15mm;
           border-bottom: 1.2px solid #1a1a1a;
         }
 
@@ -1369,7 +1367,7 @@ const BiltyPrint = () => {
         }
 
         .btc-desc-header {
-          height: 4.5mm;
+          height: 5mm;
           border-bottom: 1.2px solid #1a1a1a;
           display: flex;
           align-items: center;
@@ -1400,7 +1398,7 @@ const BiltyPrint = () => {
 
         .btc-dim-grid {
           display: flex;
-          height: 15.5mm;
+          height: 16mm;
           border-bottom: 1.2px solid #1a1a1a;
         }
 
@@ -1428,7 +1426,7 @@ const BiltyPrint = () => {
         }
 
         .btc-eway-box {
-          height: 12mm;
+          height: 12.5mm;
           padding: 2px 4px;
           display: flex;
           flex-direction: column;
@@ -1460,7 +1458,7 @@ const BiltyPrint = () => {
 
         .btc-wt-rate-top {
           display: flex;
-          height: 20.4mm;
+          height: 27.33mm;
           border-bottom: 1.2px solid #1a1a1a;
         }
 
@@ -1496,18 +1494,18 @@ const BiltyPrint = () => {
         .btc-wt-val {
           font-size: 8.5pt;
           font-weight: 700;
-          margin-bottom: 4px;
+          margin-bottom: 5px;
         }
 
         .btc-rate-val {
           font-size: 7.3pt;
           font-weight: 700;
-          margin-bottom: 2px;
+          margin-bottom: 3px;
         }
 
         .btc-distance-row {
           display: flex;
-          height: 6.4mm;
+          height: 9.67mm;
           border-bottom: 1.2px solid #1a1a1a;
         }
 
@@ -1588,7 +1586,7 @@ const BiltyPrint = () => {
           font-size: 7pt;
         }
 
-        /* Right 32%: Charges */
+        /* Right 32%: Charges (ONLY Rs., EQUAL ROW HEIGHT) */
         .btc-charges-col {
           width: 32%;
           display: flex;
@@ -1596,9 +1594,10 @@ const BiltyPrint = () => {
         }
 
         .btc-charge-header {
-          height: 7.6mm;
+          height: 8mm;
           border-bottom: 1.2px solid #1a1a1a;
           display: flex;
+          flex-shrink: 0;
         }
 
         .btc-charge-lbl {
@@ -1615,7 +1614,7 @@ const BiltyPrint = () => {
         }
 
         .btc-small-lbl {
-          font-size: 6.3pt !important;
+          font-size: 6.2pt !important;
           line-height: 1.02 !important;
         }
 
@@ -1641,17 +1640,7 @@ const BiltyPrint = () => {
         }
 
         .btc-charge-rs-head {
-          width: 63%;
-          border-right: 1.2px solid #1a1a1a;
-          display: flex;
-          align-items: center;
-          justify-content: center;
-          font-size: 7pt;
-          font-weight: 700;
-        }
-
-        .btc-charge-ps-head {
-          width: 37%;
+          width: 100%;
           display: flex;
           align-items: center;
           justify-content: center;
@@ -1662,37 +1651,21 @@ const BiltyPrint = () => {
         .btc-charge-row {
           display: flex;
           border-bottom: 1.2px solid #1a1a1a;
-          height: 6.4mm;
+          flex: 1;
           align-items: stretch;
         }
 
         .btc-charge-row:last-child {
           border-bottom: none;
-          flex: 1;
-        }
-
-        .btc-tall-charge {
-          height: 7.6mm;
         }
 
         .btc-charge-rs {
-          width: 33.4%;
-          border-right: 1.2px solid #1a1a1a;
+          width: 53%;
           display: flex;
           align-items: center;
           justify-content: flex-end;
-          padding: 0 4px;
-          font-size: 8pt;
-          font-weight: 700;
-        }
-
-        .btc-charge-ps {
-          width: 19.6%;
-          display: flex;
-          align-items: center;
-          justify-content: flex-end;
-          padding: 0 3px;
-          font-size: 8pt;
+          padding: 0 6px;
+          font-size: 8.5pt;
           font-weight: 700;
         }
 
@@ -1700,7 +1673,7 @@ const BiltyPrint = () => {
         .btc-summary-section {
           display: flex;
           border-bottom: 1.2px solid #1a1a1a;
-          height: 23.5mm;
+          height: 25mm;
           flex-shrink: 0;
         }
 
@@ -1712,7 +1685,7 @@ const BiltyPrint = () => {
         }
 
         .btc-words-row {
-          height: 6.5mm;
+          height: 8.33mm;
           border-bottom: 1.2px solid #1a1a1a;
           padding: 1px 5px;
           display: flex;
@@ -1765,15 +1738,10 @@ const BiltyPrint = () => {
           flex-direction: column;
         }
 
-        .btc-summary-charge-row {
-          display: flex;
-          height: 6.5mm;
-          border-bottom: 1.2px solid #1a1a1a;
-        }
-
+        .btc-summary-charge-row,
         .btc-summary-misc-row {
           display: flex;
-          height: 6.8mm;
+          flex: 1;
           border-bottom: 1.2px solid #1a1a1a;
         }
 
@@ -1783,20 +1751,21 @@ const BiltyPrint = () => {
         }
 
         .btc-total-val {
-          font-size: 8.6pt !important;
+          font-size: 9pt !important;
           font-weight: 900 !important;
         }
 
-        /* 8. FOOTER */
+        /* 8. FOOTER (COMPACT) */
         .btc-footer-section {
           display: flex;
-          flex: 1;
+          height: 20mm;
+          flex-shrink: 0;
         }
 
         .btc-footer-left {
           width: 68%;
           border-right: 1.2px solid #1a1a1a;
-          padding: 4px 5px;
+          padding: 3px 5px;
           display: flex;
           align-items: center;
           justify-content: space-between;
@@ -1829,7 +1798,7 @@ const BiltyPrint = () => {
 
         .btc-footer-right {
           width: 32%;
-          padding: 4px 6px;
+          padding: 3px 6px;
           display: flex;
           flex-direction: column;
           justify-content: space-between;
@@ -1924,10 +1893,10 @@ const BiltyPrint = () => {
       )}
 
       <div id="print-area" className="btc-print-area">
-        {copies.CONSIGNOR_COPY && <BiltySheet copyLabel="CONSIGNOR COPY" />}
-        {copies.CONSIGNEE_COPY && <BiltySheet copyLabel="CONSIGNEE COPY" />}
-        {copies.LORRY_COPY && <BiltySheet copyLabel="LORRY COPY" />}
-        {copies.HO_COPY && <BiltySheet copyLabel="HO COPY" />}
+        {copies.CONSIGNOR_COPY && <BiltySheet copyLabel="CONSIGNOR COPY" copyTheme="btc-copy-consignor" />}
+        {copies.CONSIGNEE_COPY && <BiltySheet copyLabel="CONSIGNEE COPY" copyTheme="btc-copy-consignee" />}
+        {copies.LORRY_COPY && <BiltySheet copyLabel="LORRY COPY" copyTheme="btc-copy-lorry" />}
+        {copies.HO_COPY && <BiltySheet copyLabel="HO COPY" copyTheme="btc-copy-ho" />}
       </div>
     </div>
   );
