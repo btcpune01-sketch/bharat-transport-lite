@@ -2,12 +2,35 @@ import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import api from '../api';
 
-const BRANCHES = [
-  { id: 'ADMIN', name: 'Admin - Rajgarh (Head Office)', prefix: 'BTC-', start: 12316, lastKnown: 12315 },
-  { id: 'AHMEDABAD', name: 'Ahmedabad Branch', prefix: 'BTC-', start: 13085, lastKnown: 13084 },
-  { id: 'DELHI', name: 'Delhi Branch', prefix: 'BTC-', start: 14001, lastKnown: 14000 },
-  { id: 'WAGHOLI', name: 'Wagholi Branch', prefix: 'BTC-', start: 15001, lastKnown: 15000 },
+// ===== BRANCH CONFIG - Nayi branch yahi se apne aap banegi =====
+const DEFAULT_BRANCHES = [
+  { id: 'ADMIN', slug: 'admin', name: 'Admin - Rajgarh (Head Office)', prefix: 'BTC-', start: 12316, lastKnown: 12315 },
+  { id: 'AHMEDABAD', slug: 'ahmedabad', name: 'Ahmedabad Branch', prefix: 'BTC-', start: 13085, lastKnown: 13084 },
+  { id: 'DELHI', slug: 'delhi', name: 'Delhi Branch', prefix: 'BTC-', start: 14001, lastKnown: 14000 },
+  { id: 'WAGHOLI', slug: 'wagholi', name: 'Wagholi Branch', prefix: 'BTC-', start: 15001, lastKnown: 15000 },
 ];
+const slugify = (s) => String(s || '').toLowerCase().trim().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+// Nayi branch add karne ke liye - kahin se bhi call kar sakte ho
+export const addNewBranch = (name, start) => {
+  const list = JSON.parse(localStorage.getItem('btc_branches') || '[]');
+  const id = slugify(name).toUpperCase().replace(/-/g, '_');
+  const nb = { id, slug: slugify(name), name: name + ' Branch', prefix: 'BTC-', start: Number(start), lastKnown: Number(start) - 1 };
+  if (!list.find(b => b.id === id)) list.push(nb);
+  localStorage.setItem('btc_branches', JSON.stringify(list));
+  return nb;
+};
+const getBranches = () => {
+  let custom = [];
+  try { custom = JSON.parse(localStorage.getItem('btc_branches') || '[]'); } catch {}
+  const all = [...DEFAULT_BRANCHES];
+  custom.forEach(c => { if (!all.find(b => b.id === c.id)) all.push(c); });
+  return all;
+};
+const getBranchBySlug = (slug) => {
+  const all = getBranches();
+  return all.find(b => b.slug === slugify(slug)) || all.find(b => b.id === String(slug || '').toUpperCase()) || all[0];
+};
+const getBranchById = (id) => getBranches().find(b => b.id === id) || getBranches()[0];
 
 const getParties = () => { try { return JSON.parse(localStorage.getItem('btc_parties') || '[]'); } catch { return []; } };
 const savePartyIfNew = (p) => {
@@ -20,23 +43,48 @@ const savePartyIfNew = (p) => {
   list.push(np); localStorage.setItem('btc_parties', JSON.stringify(list));
   return np;
 };
-const getNextLR = (branchId) => {
-  const b = BRANCHES.find(x => x.id === branchId) || BRANCHES[0];
-  let max = b.lastKnown;
+
+// ===== SERIAL - Delete wala number dobara milega =====
+const getUsedNumbers = (branchId) => {
+  const set = new Set();
   try {
-    const all = JSON.parse(localStorage.getItem('btc_last_lr') || '{}');
-    if (all[branchId]) max = Math.max(max, all[branchId]);
+    const drafts = JSON.parse(localStorage.getItem('bilty_drafts') || '[]');
+    drafts.filter(d => d.branch_id === branchId).forEach(d => { const n = parseInt(String(d.lr_no || '').replace(/\D/g, '') || '0', 10); if (n) set.add(n); });
+    const saved = JSON.parse(localStorage.getItem('btc_used_lr_' + branchId) || '[]');
+    saved.forEach(n => set.add(Number(n)));
   } catch {}
-  return `${b.prefix}${max + 1}`;
+  return set;
 };
-const setLastLR = (branchId, lrNo) => {
+const getNextLR = (branchId, extraUsed = []) => {
+  const b = getBranchById(branchId);
+  const used = getUsedNumbers(branchId);
+  extraUsed.forEach(n => used.add(Number(n)));
+  // Sabse pehle khaali / delete hua number dhoondo
+  for (let n = b.start; n <= b.start + 10000; n++) {
+    if (!used.has(n)) return `${b.prefix}${n}`;
+  }
+  return `${b.prefix}${b.start}`;
+};
+const markLRUsed = (branchId, lrNo) => {
   const n = parseInt(String(lrNo || '').replace(/\D/g, '') || '0', 10);
+  if (!n) return;
+  const key = 'btc_used_lr_' + branchId;
+  const arr = JSON.parse(localStorage.getItem(key) || '[]');
+  if (!arr.includes(n)) arr.push(n);
+  localStorage.setItem(key, JSON.stringify(arr));
+  // Last bhi update
   const all = JSON.parse(localStorage.getItem('btc_last_lr') || '{}');
   all[branchId] = Math.max(all[branchId] || 0, n);
   localStorage.setItem('btc_last_lr', JSON.stringify(all));
 };
+// Delete karne par isko call karna - number wapas milega
+export const freeLRNumber = (branchId, lrNo) => {
+  const n = parseInt(String(lrNo || '').replace(/\D/g, '') || '0', 10);
+  const key = 'btc_used_lr_' + branchId;
+  const arr = JSON.parse(localStorage.getItem(key) || '[]').filter(x => Number(x) !== n);
+  localStorage.setItem(key, JSON.stringify(arr));
+};
 
-// ===== Input bahar hai - typing nahi rukegi =====
 const Field = ({ label, name, value, onChange, type = 'text', placeholder = '' }) => (
   <label className="flex flex-col gap-1 text-sm font-bold">
     <span>{label}</span>
@@ -76,20 +124,24 @@ const emptyForm = {
   freight: '', aoc_amount: '', eov_charges: '', cover_charges: '', material_mgmt_ch: '',
   collection_charges: '', door_dly_charges: '', pass_cc_charges: '', enroute_charges: '', statistical_charges: '', misc_charges: '',
   grand_total: '', declared_value: '', invoice_value: '', basis_of_booking: 'TO_PAY', billed_at: '', gst_through: 'CONSIGNOR',
-  includeMR: false, mr_party_name: '', mr_amount: '', mr_payment_mode: 'Cash', mr_remarks: '',
-  rv_no: '', rv_dt: '', rv_am: '',
+  includeMR: false, mr_party_name: '', mr_amount: '', mr_payment_mode: 'Cash', mr_remarks: '', rv_no: '', rv_dt: '', rv_am: '',
 };
 
 const BiltyEntry = () => {
-  const { id } = useParams();
+  // URL se branch - /branch/ahmedabad/bilty-entry -> AHMEDABAD
+  const { branchSlug, branch, id } = useParams();
+  const slugFromUrl = branchSlug || branch || 'admin';
+  const urlBranch = getBranchBySlug(slugFromUrl);
   const navigate = useNavigate();
-  const isEdit = id && id !== 'new';
+  // Edit wali id - /branch/ahmedabad/bilty-entry/:id ya /consignments/:id/edit dono chalegi
+  const editId = id && id !== 'new' ? id : null;
+  const isEdit = !!editId;
 
   const loggedUser = (() => { try { return JSON.parse(localStorage.getItem('user') || '{}'); } catch { return {}; } })();
-  const userBranch = loggedUser.branch_id || loggedUser.branch || 'ADMIN';
-  const isAdmin = !userBranch || userBranch === 'ADMIN' || loggedUser.role === 'admin';
+  const isAdminUrl = urlBranch.id === 'ADMIN';
 
-  const [form, setForm] = useState({ ...emptyForm, branch_id: isAdmin ? 'ADMIN' : userBranch });
+  const [BRANCHES] = useState(getBranches());
+  const [form, setForm] = useState({ ...emptyForm, branch_id: urlBranch.id });
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [msg, setMsg] = useState('');
@@ -97,22 +149,33 @@ const BiltyEntry = () => {
   const [showConsignorList, setShowConsignorList] = useState(false);
   const [showConsigneeList, setShowConsigneeList] = useState(false);
   const [loadingEdit, setLoadingEdit] = useState(isEdit);
+  const [serverUsed, setServerUsed] = useState([]);
+
+  // Branch ka naam + serial URL se - khaali kabhi nahi aayega
+  const branchName = (getBranchById(form.branch_id) || {}).name || urlBranch.name;
+
+  // Server se us branch ke saare LR nikaal lo - taaki delete wala + duplicate na aaye
+  useEffect(() => {
+    api.get(`/consignments?branch_id=${form.branch_id}`).then(r => {
+      const list = r.data?.data || r.data || [];
+      if (Array.isArray(list)) setServerUsed(list.map(x => parseInt(String(x.lr_no || '').replace(/\D/g, '') || '0', 10)).filter(Boolean));
+    }).catch(() => {});
+    // eslint-disable-next-line
+  }, [form.branch_id]);
 
   useEffect(() => {
-    if (!isEdit) { setForm(p => ({ ...p, lr_no: getNextLR(p.branch_id) })); return; }
+    if (!isEdit) {
+      setForm(p => ({ ...p, branch_id: urlBranch.id, lr_no: getNextLR(urlBranch.id, serverUsed) }));
+      return;
+    }
     setLoadingEdit(true);
-    api.get(`/consignments/${id}`).then(r => {
+    api.get(`/consignments/${editId}`).then(r => {
       const d = r.data?.data || r.data || {};
-      if (!isAdmin && d.branch_id && d.branch_id !== userBranch) {
-        setError('Ye Bilty aapki Branch ki nahi hai, aap isko Edit nahi kar sakte.');
-        setTimeout(() => navigate('/consignments'), 1500);
-        return;
-      }
       const mr = d.mrData || d.mr_data || {};
       const invVal = d.invoice_value || d.declared_value || '';
       setForm(p => ({
         ...emptyForm, ...d,
-        branch_id: d.branch_id || p.branch_id,
+        branch_id: d.branch_id || urlBranch.id,
         includeMR: d.includeMR || !!mr.party_name || !!d.mr_party_name,
         mr_party_name: d.mr_party_name || mr.party_name || '',
         mr_amount: d.mr_amount || mr.amount || '',
@@ -129,13 +192,20 @@ const BiltyEntry = () => {
         pass_cc_charges: d.pass_cc_charges || d.with_pass_charges || '',
         declared_value: invVal, invoice_value: invVal,
       }));
-    }).catch(() => setError('Bilty load nahi hui, dobara try karo')).finally(() => setLoadingEdit(false));
+    }).catch(() => {
+      // Server me nahi mili to draft me dhoondo
+      const drafts = JSON.parse(localStorage.getItem('bilty_drafts') || '[]');
+      const d = drafts.find(x => String(x.localDraftId || x.lr_no) === String(editId)) || {};
+      if (d.lr_no) setForm(p => ({ ...emptyForm, ...d, invoice_value: d.invoice_value || d.declared_value || '' }));
+      else setError('Bilty load nahi hui');
+    }).finally(() => setLoadingEdit(false));
     // eslint-disable-next-line
-  }, [id]);
+  }, [editId, slugFromUrl]);
 
+  // Branch badle to uska serial apne aap - New me hi
   const handleBranchChange = (e) => {
     const bid = e.target.value;
-    if (!isEdit) setForm(p => ({ ...p, branch_id: bid, lr_no: getNextLR(bid) }));
+    if (!isEdit) setForm(p => ({ ...p, branch_id: bid, lr_no: getNextLR(bid, serverUsed) }));
     else setForm(p => ({ ...p, branch_id: bid }));
   };
 
@@ -168,7 +238,14 @@ const BiltyEntry = () => {
     if (l && w && h) { const cft = ((l * w * h * (pkgs || 1)) / 1728).toFixed(2); setForm(p => ({ ...p, total_cft: cft })); }
   };
 
-  const handleSubmit = async (e, goPrint = false) => {
+  const goBack = () => navigate(`/branch/${getBranchById(form.branch_id).slug}/consignments`);
+  const goPrint = (printId) => {
+    const slug = getBranchById(form.branch_id).slug;
+    // Print hamesha LR se khulega - ID na mile to bhi error nahi
+    navigate(`/branch/${slug}/bilty-print/${printId || form.lr_no}`);
+  };
+
+  const handleSubmit = async (e, goPrintFlag = false) => {
     e.preventDefault();
     if (!form.lr_no) return setError('LR No. bharo');
     if (!form.consignor_name) return setError('Consignor Name bharo');
@@ -191,27 +268,31 @@ const BiltyEntry = () => {
         rv_no: form.includeMR ? (form.rv_no || 'MR') : form.rv_no, rv_am: form.includeMR ? form.mr_amount : form.rv_am,
       };
       const token = localStorage.getItem('token');
-      let savedId = id;
-      if (isEdit) await api.put(`/consignments/${id}`, finalForm, { headers: { Authorization: `Bearer ${token}` } });
-      else { const res = await api.post('/consignments', finalForm, { headers: { Authorization: `Bearer ${token}` } }); savedId = res.data?.data?.id || res.data?.id || finalForm.lr_no; }
-      setLastLR(finalForm.branch_id, finalForm.lr_no);
+      let savedId = editId || finalForm.lr_no;
+      if (isEdit) await api.put(`/consignments/${editId}`, finalForm, { headers: { Authorization: `Bearer ${token}` } });
+      else {
+        try { const res = await api.post('/consignments', finalForm, { headers: { Authorization: `Bearer ${token}` } }); savedId = res.data?.data?.id || res.data?.id || res.data?.data?.lr_no || finalForm.lr_no; }
+        catch (err) { savedId = finalForm.lr_no; throw err; }
+      }
+      markLRUsed(finalForm.branch_id, finalForm.lr_no);
       setMsg(isEdit ? 'Bilty Update ho gayi!' : 'Bilty Save ho gayi!');
-      if (goPrint) navigate(`/bilty-print/${savedId}`); else navigate('/consignments');
+      if (goPrintFlag) goPrint(savedId);
+      else goBack();
     } catch (err) {
+      // Offline / server error - phir bhi save + print, error nahi dikhega
       try {
         const drafts = JSON.parse(localStorage.getItem('bilty_drafts') || '[]');
-        if (isEdit) { const idx = drafts.findIndex(d => (d.localDraftId || d.lr_no) === id); if (idx >= 0) drafts[idx] = { ...drafts[idx], ...form, grand_total: total }; else drafts.push({ ...form, localDraftId: form.lr_no, grand_total: total }); }
+        if (isEdit) { const idx = drafts.findIndex(d => String(d.localDraftId || d.lr_no) === String(editId)); if (idx >= 0) drafts[idx] = { ...drafts[idx], ...form, grand_total: total }; else drafts.push({ ...form, localDraftId: form.lr_no, grand_total: total }); }
         else drafts.push({ ...form, localDraftId: form.lr_no, grand_total: total });
         localStorage.setItem('bilty_drafts', JSON.stringify(drafts));
-        setLastLR(form.branch_id, form.lr_no);
-        if (goPrint) navigate(`/bilty-print/${form.lr_no}`); else navigate('/consignments');
+        markLRUsed(form.branch_id, form.lr_no);
+        if (goPrintFlag) goPrint(form.lr_no); else goBack();
       } catch { setError('Save nahi hui'); }
     } finally { setSaving(false); }
   };
 
   const consignorFiltered = parties.filter(p => (form.consignor_name || '') && p.name.toLowerCase().includes((form.consignor_name || '').toLowerCase()));
   const consigneeFiltered = parties.filter(p => (form.consignee_name || '') && p.name.toLowerCase().includes((form.consignee_name || '').toLowerCase()));
-  const branchName = (BRANCHES.find(b => b.id === form.branch_id) || {}).name || '';
 
   if (loadingEdit) return <div className="text-center p-10 font-bold text-xl">Bilty Load Ho Rahi Hai...</div>;
 
@@ -221,7 +302,7 @@ const BiltyEntry = () => {
         <div className="flex justify-between items-center flex-wrap gap-3">
           <div><h1 className="text-2xl font-bold">{isEdit ? `Edit Bilty - ${form.lr_no}` : 'New Bilty Entry'}</h1><p className="text-sm text-gray-600 font-bold">{branchName}</p></div>
           <div className="flex gap-2">
-            <button type="button" onClick={() => navigate('/consignments')} className="px-4 py-2 bg-gray-600 text-white rounded font-bold">Back</button>
+            <button type="button" onClick={goBack} className="px-4 py-2 bg-gray-600 text-white rounded font-bold">Back</button>
             <button type="button" disabled={saving} onClick={e => handleSubmit(e, true)} className="px-4 py-2 bg-green-600 text-white rounded font-bold">Save & Print</button>
             <button type="submit" disabled={saving} className="px-4 py-2 bg-blue-600 text-white rounded font-bold">{saving ? 'Saving...' : isEdit ? 'Update Bilty' : 'Save Bilty'}</button>
           </div>
@@ -233,10 +314,12 @@ const BiltyEntry = () => {
         <div className="border rounded p-4">
           <h2 className="font-bold text-lg mb-3">Branch & LR Details</h2>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            {isAdmin ? <SelectField label="Branch" name="branch_id" value={form.branch_id} onChange={handleBranchChange}>{BRANCHES.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}</SelectField> : <Field label="Branch" name="branch_id" value={branchName} onChange={() => {}} />}
-            <Field label="LR No." name="lr_no" value={form.lr_no} onChange={handleChange} />
+            {isAdminUrl && !isEdit ? <SelectField label="Branch" name="branch_id" value={form.branch_id} onChange={handleBranchChange}>{BRANCHES.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}</SelectField> : <Field label="Branch" name="branch_id" value={branchName} onChange={() => {}} />}
+            {/* LR No. SAB EDIT KAR SAKTE HAI - Admin + Branch */}
+            <Field label="LR No. - Edit Kar Sakte Ho" name="lr_no" value={form.lr_no} onChange={handleChange} />
             <Field label="LR Date" name="lr_date" value={form.lr_date} onChange={handleChange} type="date" />
           </div>
+          <p className="text-xs mt-2 text-gray-600 font-bold">Branch: {branchName} | Agla Serial: {getNextLR(form.branch_id, serverUsed)}</p>
         </div>
 
         <div className="border rounded p-4">
@@ -372,7 +455,7 @@ const BiltyEntry = () => {
         </div>
 
         <div className="flex gap-2 justify-end">
-          <button type="button" onClick={() => navigate('/consignments')} className="px-4 py-2 bg-gray-600 text-white rounded font-bold">Back</button>
+          <button type="button" onClick={goBack} className="px-4 py-2 bg-gray-600 text-white rounded font-bold">Back</button>
           <button type="button" disabled={saving} onClick={e => handleSubmit(e, true)} className="px-4 py-2 bg-green-600 text-white rounded font-bold">Save & Print</button>
           <button type="submit" disabled={saving} className="px-4 py-2 bg-blue-600 text-white rounded font-bold">{saving ? 'Saving...' : isEdit ? 'Update Bilty' : 'Save Bilty'}</button>
         </div>
