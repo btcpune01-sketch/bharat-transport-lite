@@ -42,6 +42,21 @@ function getBranchKeys(branch, branchSession) {
     .map(normalizeBranchKey).filter(Boolean)
   return [...new Set(keys)]
 }
+function normalizeLRNumber(value) {
+  return String(value || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '')
+}
+function lrNumbersMatch(input, saved) {
+  const inputValue = normalizeLRNumber(input)
+  const savedValue = normalizeLRNumber(saved)
+  if (!inputValue || !savedValue) return false
+  if (inputValue === savedValue) return true
+  const inputSerial = inputValue.match(/(\d+)$/)?.[1]
+  const savedSerial = savedValue.match(/(\d+)$/)?.[1]
+  const inputPrefix = inputSerial ? inputValue.slice(0, -inputSerial.length) : inputValue
+  const savedPrefix = savedSerial ? savedValue.slice(0, -savedSerial.length) : savedValue
+  return Boolean(inputSerial && inputSerial === savedSerial &&
+    [inputPrefix, savedPrefix].every(prefix => prefix === '' || prefix === 'BTC'))
+}
 // STRICT CHECK - Branch me Admin ka data kabhi nahi aayega
 function isBillForThisBranch(b, branchKeys, strictBranchMode) {
   if (!branchKeys || !branchKeys.length) return !strictBranchMode
@@ -302,19 +317,98 @@ export default function BillEntry({ branchMode = false, branchCode: branchCodePr
     setBiltyLoading(true)
     try {
       const branchSession = getBranchSession()
-      const response = await api.get('/consignments', { params: branchMode ? { search: lrNo, branch: branchCode, branch_code: branchCode, branch_id: branchSession?.branch?.id } : { search: lrNo } })
-      const matches = response.data?.data || []
-      const bilty = matches.find(item => item.lr_no?.toLowerCase() === lrNo.toLowerCase()) || (matches.length === 1 ? matches[0] : null)
-      if (!bilty) { alert(matches.length ? 'Multiple Bilty records match. Enter the complete LR Number.' : 'Bilty not found.'); return }
-      if (billData.rows.some(row => row.lr?.toLowerCase() === bilty.lr_no?.toLowerCase())) { alert('This Bilty is already added to the bill.'); return }
+      const selectedBranch = branchMode ? branchCode : selectedBranchCode
+      const selectedBranchId = branchMode
+        ? branchSession?.branch?.id
+        : branches.find(item => item.branch_code === selectedBranchCode)?.id
+      const searchTerms = [...new Set([lrNo, lrNo.replace(/\D/g, '')].filter(Boolean))]
+      const foundByLR = new Map()
+      let successfulSearches = 0
+      let lastSearchError = null
+      let localDraftsRead = false
+      for (const search of searchTerms) {
+        try {
+          const params = { search }
+          if (selectedBranch) {
+            params.branch = selectedBranch
+            params.branch_code = selectedBranch
+          }
+          if (selectedBranchId) params.branch_id = selectedBranchId
+          const response = await api.get('/consignments', { params })
+          successfulSearches += 1
+          const rows = response.data?.data || response.data || []
+          if (Array.isArray(rows)) {
+            rows.filter(item => lrNumbersMatch(lrNo, item.lr_no)).forEach(item => {
+              const key = normalizeLRNumber(item.lr_no)
+              if (!foundByLR.has(key)) foundByLR.set(key, item)
+            })
+          }
+        } catch (error) {
+          lastSearchError = error
+        }
+      }
+
+      try {
+        const drafts = JSON.parse(localStorage.getItem('bilty_drafts') || '[]')
+        localDraftsRead = true
+        if (Array.isArray(drafts)) {
+          drafts.filter(item => {
+            if (!lrNumbersMatch(lrNo, item.lr_no)) return false
+            if (!selectedBranch) return true
+            const draftBranchKeys = [item.branch_id, item.branch_code, item.branch_slug, item.branch_name].map(normalizeBranchKey).filter(Boolean)
+            const selectedBranchKeys = getBranchKeys(selectedBranch, branchSession)
+            return !draftBranchKeys.length || draftBranchKeys.some(value => selectedBranchKeys.some(key => value === key || value.includes(key) || key.includes(value)))
+          }).forEach(item => {
+            const key = normalizeLRNumber(item.lr_no)
+            if (!foundByLR.has(key)) foundByLR.set(key, item)
+          })
+        }
+      } catch (error) {
+        console.warn('Unable to read locally saved Bilty records:', error)
+      }
+
+      const matches = [...foundByLR.values()]
+      if (!matches.length) {
+        if (successfulSearches !== searchTerms.length && lastSearchError) {
+          alert(`Unable to verify Bilty: ${lastSearchError.response?.data?.error || lastSearchError.message}`)
+        } else if (!localDraftsRead) {
+          alert('Unable to verify locally saved Bilty records.')
+        } else {
+          alert('Bilty not found.')
+        }
+        return
+      }
+      if (matches.length > 1) { alert('Multiple Bilty records match. Enter the complete LR Number.'); return }
+      const bilty = matches[0]
+      if (billData.rows.some(row => lrNumbersMatch(row.lr, bilty.lr_no))) { alert('This Bilty is already added to the bill.'); return }
       const actualWeight = Number(bilty.actual_weight)
       const weight = actualWeight > 0 ? bilty.actual_weight : (bilty.charged_weight || bilty.actual_weight || '')
       const vehicleNo = bilty.lorry_no || '-'
-      const row = { date: bilty.lr_date || '', lr: bilty.lr_no || '', inv: bilty.invoice_no || '', from: bilty.from_name || '', to: bilty.to_name || '', packages: bilty.packages || bilty.no_of_packages || '', wt: weight, load: '', unload: '', oth: '', freight: bilty.freight || '', total: '0.00' }
+      const otherChargeFields = ['aoc_amount', 'eov_charges', 'cover_charges', 'material_mgmt_ch', 'collection_charges', 'door_dly_charges', 'pass_cc_charges', 'enroute_charges', 'statistical_charges', 'misc_charges']
+      const otherCharges = otherChargeFields.reduce((total, field) => total + (Number(bilty[field]) || 0), 0)
+      const row = {
+        date: bilty.lr_date || '', lr: bilty.lr_no || '', inv: bilty.invoice_no || '',
+        from: bilty.from_name || '', to: bilty.to_name || '',
+        packages: bilty.packages || bilty.no_of_packages || '',
+        wt: weight, load: bilty.loading_charges || bilty.loading || '',
+        unload: bilty.unloading_charges || bilty.unloading || '',
+        oth: otherCharges ? otherCharges.toFixed(2) : bilty.other_charges || '',
+        freight: bilty.freight || '', total: '0.00'
+      }
       const billVehicleNumbers = [...new Set([...addedBilts.map(item => item.lorry_no).filter(Boolean), bilty.lorry_no].filter(Boolean))]
       setBillData(prev => {
         const rows = prev.rows.length === 1 && !prev.rows[0].lr && !prev.rows[0].from && !prev.rows[0].to ? [row] : [...prev.rows, row]
-        const next = { ...prev, partyName: prev.partyName || bilty.consignor_name || '', partyGst: prev.partyGst || bilty.consignor_gst || '', fromAddr: prev.fromAddr || [bilty.consignor_name, bilty.consignor_address].filter(Boolean).join('\n'), toAddr: prev.toAddr || [bilty.consignee_name, bilty.consignee_gst ? `GST: ${bilty.consignee_gst}` : '', bilty.consignee_address].filter(Boolean).join('\n'), vehNo: addedBilts.length ? billVehicleNumbers.join(', ') || '-' : vehicleNo, rows }
+        const gstRate = bilty.gst_percent ?? bilty.gst_rate ?? bilty.gst_percentage
+        const next = {
+          ...prev,
+          partyName: prev.partyName || bilty.consignor_name || '',
+          partyGst: prev.partyGst || bilty.consignor_gst || '',
+          fromAddr: prev.fromAddr || [bilty.consignor_name, bilty.consignor_address].filter(Boolean).join('\n'),
+          toAddr: prev.toAddr || [bilty.consignee_name, bilty.consignee_gst ? `GST: ${bilty.consignee_gst}` : '', bilty.consignee_address].filter(Boolean).join('\n'),
+          vehNo: addedBilts.length ? billVehicleNumbers.join(', ') || '-' : vehicleNo,
+          gstPer: prev.gstPer || gstRate || 0,
+          rows
+        }
         return { ...next, ...calculate(next) }
       })
       setAddedBilts(prev => [...prev, bilty])

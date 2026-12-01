@@ -619,7 +619,7 @@ const BiltyPrint = () => {
         </div>
         <div className="btc-footer-section">
           <div className="btc-footer-left">
-            <div className="btc-gst-through">GST Through : <span className={`btc-gst-opt ${gstThroughVal.includes('CONSIGNOR') ? 'active' : ''}`}>CONSIGNOR</span>/<span className={`btc-gst-opt ${gstThroughVal.includes('CONSIGNEE') ? 'active' : ''}`}>CONSIGNEE</span>/<span className={`btc-gst-opt ${gstThroughVal.includes('NBT') ? 'active' : ''}`}>NBT.C</span>:{data.gst_through && !['CONSIGNOR', 'CONSIGNEE', 'NBT.C'].some(k => gstThroughVal.includes(k)) ? ` ${data.gst_through}` : ''}</div>
+            <div className="btc-gst-through">GST Through : <span className={`btc-gst-opt ${gstThroughVal.includes('CONSIGNOR') ? 'active' : ''}`}>CONSIGNOR</span>/<span className={`btc-gst-opt ${gstThroughVal.includes('CONSIGNEE') ? 'active' : ''}`}>CONSIGNEE</span>/<span className={`btc-gst-opt ${gstThroughVal.includes('BTC') || gstThroughVal.includes('NBT') ? 'active' : ''}`}>BTC</span>:{data.gst_through && !['CONSIGNOR', 'CONSIGNEE', 'BTC', 'NBT.C'].some(k => gstThroughVal.includes(k)) ? ` ${data.gst_through}` : ''}</div>
             <div className="btc-cheque-note">• Payment should be made only<br />&nbsp;&nbsp;through A/c Payee Cheque / D D. /in<br />&nbsp;&nbsp;favour of</div>
           </div>
           <div className="btc-footer-right">
@@ -636,8 +636,8 @@ const BiltyPrint = () => {
       <style>{`
         .btc-print-root { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
         .btc-bilty-page { width: 210mm; height: 296mm; background: #ffffff; margin: 0 auto 24px; padding: 14mm 11mm; box-sizing: border-box; box-shadow: 0 6px 24px rgba(0, 0, 0, 0.16); font-family: Arial, Helvetica, sans-serif; color: #111111; page-break-after: always; overflow: hidden; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
-        .btc-copy-consignor { background-color: #ffffff !important; }
-        .btc-copy-consignee { background-color: #ffffff !important; }
+        .btc-copy-consignor { background-color: #ffffff !important; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+        .btc-copy-consignee { background-color: #f5dfe4 !important; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
         .btc-copy-consignee .btc-copy-type-box { color: #7b112c !important; }
         .btc-copy-lorry { background-color: #FFF9C4 !important; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
         .btc-copy-lorry .btc-copy-type-box { color: #b91c1c !important; }
@@ -720,11 +720,11 @@ const BiltyPrint = () => {
         .btc-eway-top { display: flex; justify-content: flex-end; align-items: center; gap: 6px; }
         .btc-eway-bottom { display: flex; align-items: center; gap: 5px; }
         .btc-goods-mid { width: 28%; border-right: 1.2px solid #1a1a1a; display: flex; flex-direction: column; }
-        .btc-wt-rate-top { display: flex; height: 27.33mm; border-bottom: 1.2px solid #1a1a1a; }
+        .btc-wt-rate-top { display: flex; height: 15mm; border-bottom: 1.2px solid #1a1a1a; }
         .btc-wt-actual { width: 40%; border-right: 1.2px solid #1a1a1a; padding: 2px; display: flex; flex-direction: column; justify-content: space-between; text-align: center; }
         .btc-wt-charged { width: 40%; border-right: 1.2px solid #1a1a1a; padding: 2px; display: flex; flex-direction: column; justify-content: space-between; text-align: center; }
         .btc-rate-fixed { width: 20%; padding: 2px 1px; display: flex; flex-direction: column; justify-content: space-between; text-align: center; }
-        .btc-wt-val { font-size: 8.5pt; font-weight: 700; margin-bottom: 5px; }
+        .btc-wt-val { font-size: 8.5pt; font-weight: 700; margin-bottom: 2px; }
         .btc-rate-val { font-size: 7.3pt; font-weight: 700; margin-bottom: 3px; }
         .btc-distance-row { display: flex; height: 9.67mm; border-bottom: 1.2px solid #1a1a1a; }
         .btc-distance-left { width: 80%; border-right: 1.2px solid #1a1a1a; padding: 1px 4px; display: flex; align-items: center; justify-content: space-between; font-size: 7.2pt; font-weight: 700; }
