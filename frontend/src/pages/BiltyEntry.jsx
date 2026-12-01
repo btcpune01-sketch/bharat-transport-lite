@@ -434,7 +434,7 @@ const BiltyEntry = () => {
             <SelectField label="Basis of Booking" name="basis_of_booking" value={form.basis_of_booking} onChange={handleChange}><option value="TO_PAY">(1) To Pay</option><option value="TO_BE_BILLED">(2) To Be Billed</option><option value="PAID">(3) Paid</option></SelectField>
             <Field label="Invoice Value (Rs.)" name="invoice_value" value={form.invoice_value || form.declared_value} onChange={handleChange} type="number" />
             <Field label="Billed At With M/s" name="billed_at" value={form.billed_at} onChange={handleChange} />
-            <SelectField label="GST Through" name="gst_through" value={form.gst_through} onChange={handleChange}><option>CONSIGNOR</option><option>CONSIGNEE</option><option>NBT.C</option></SelectField>
+            <SelectField label="GST Through" name="gst_through" value={form.gst_through} onChange={handleChange}><option>CONSIGNOR</option><option>CONSIGNEE</option><option>BTC</option></SelectField>
           </div>
         </div>
 
