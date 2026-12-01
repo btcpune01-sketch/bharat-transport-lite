@@ -1087,6 +1087,9 @@ app.get('/api/consignments', authMiddleware, async (req, res) => {
     const userBranchCode = req.user.branch_code || null;
     const search = String(req.query.search || '').trim();
     const lrNumber = String(req.query.lrNumber || '').trim();
+    const listColumns = req.query.summary === 'true'
+      ? 'id, lr_no, lr_date, consignor_name, consignee_name, from_name, to_name, actual_weight, charged_weight, freight, status'
+      : '*';
 
     if (!isAdmin && (!Number.isSafeInteger(userBranchId) || userBranchId <= 0)) {
       return res.status(403).json({ error: 'Your account is not assigned to a branch' });
@@ -1126,13 +1129,13 @@ app.get('/api/consignments', authMiddleware, async (req, res) => {
       if (search) {
         result = await pool.query(`SELECT * FROM consignments WHERE COALESCE(is_deleted, FALSE) = FALSE ${searchCond.sql ? `AND ${searchCond.sql}` : ''} AND lr_no ILIKE $1 ORDER BY (lr_no = $2) DESC, id DESC LIMIT 100`, [`%${search}%`, search, ...searchCond.params]);
       } else {
-        result = await pool.query(`SELECT * FROM consignments WHERE COALESCE(is_deleted, FALSE) = FALSE ${listCond.sql ? `AND ${listCond.sql}` : ''} ORDER BY id DESC LIMIT 500`, listCond.params);
+        result = await pool.query(`SELECT ${listColumns} FROM consignments WHERE COALESCE(is_deleted, FALSE) = FALSE ${listCond.sql ? `AND ${listCond.sql}` : ''} ORDER BY id DESC LIMIT 500`, listCond.params);
       }
     } else {
       if (search) {
         result = await pool.query(`SELECT * FROM consignments WHERE branch_id = $1 AND COALESCE(is_deleted, FALSE) = FALSE AND lr_no ILIKE $2 ORDER BY (lr_no = $3) DESC, id DESC LIMIT 100`, [userBranchId, `%${search}%`, search]);
       } else {
-        result = await pool.query('SELECT * FROM consignments WHERE branch_id = $1 AND COALESCE(is_deleted, FALSE) = FALSE ORDER BY id DESC LIMIT 500', [userBranchId]);
+        result = await pool.query(`SELECT ${listColumns} FROM consignments WHERE branch_id = $1 AND COALESCE(is_deleted, FALSE) = FALSE ORDER BY id DESC LIMIT 500`, [userBranchId]);
       }
     }
 
@@ -1195,10 +1198,7 @@ app.post('/api/consignments', authMiddleware, async (req, res) => {
       transactionStarted = false;
       return res.status(409).json({ error: 'This Bilty No already exists' });
     }
-    const keys = Object.keys(c); 
-    const values = Object.values(c);
     // Wrapped keys in double quotes to prevent SQL syntax errors with reserved words
-    const placeholders = keys.map((_, i) => `$${i + 1}`).join(', ');
     const colRes = await client.query("SELECT column_name FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'consignments'");
     const validCols = new Set(colRes.rows.map(r => r.column_name));
     const finalKeys = [];
@@ -2339,12 +2339,9 @@ async function ensureAdminUser() {
 async function startServer() {
   await runMigrations();
   await ensureAdminUser();
-  if (require.main === module) {
-  if (!process.env.VERCEL) app.listen(PORT, () => console.log('Server on '+PORT));
-}
-module.exports = app;
-    console.log(`✅ Bharat Transport TMS v6.0 running on port ${PORT}`);
-  });
+  if (require.main === module && !process.env.VERCEL) {
+    app.listen(PORT, () => console.log(`✅ Bharat Transport TMS v6.0 running on port ${PORT}`));
+  }
 }
 
 // Vercel Serverless के लिए

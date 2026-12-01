@@ -214,11 +214,11 @@ const BiltyPrint = () => {
             <th className="border border-black p-1 text-xs text-center w-[25%]">Chg Wt.</th>
           </tr></thead>
           <tbody><tr>
-            <td className="border border-black p-1 text-center text-xs font-bold">{data.no_of_packages}</td>
-            <td className="border border-black p-1 text-center text-xs font-bold">{data.method_of_packing || data.package_type}</td>
-            <td className="border border-black p-1 text-center text-xs font-bold">{data.hsn_code}</td>
-            <td className="border border-black p-1 text-center text-xs font-bold">{data.actual_weight || data.act_wt || data.actWt || 0}</td>
-            <td className="border border-black p-1 text-center text-xs font-bold">{data.charged_weight || data.chg_wt || data.chgWt || 0}</td>
+            <td className="border border-black p-1 text-center text-xs font-bold align-middle leading-none">{data.no_of_packages}</td>
+            <td className="border border-black p-1 text-center text-xs font-bold align-middle leading-none">{data.method_of_packing || data.package_type}</td>
+            <td className="border border-black p-1 text-center text-xs font-bold align-middle leading-none">{data.hsn_code}</td>
+            <td className="border border-black p-1 text-center text-xs font-bold align-middle leading-none">{data.actual_weight || data.act_wt || data.actWt || 0}</td>
+            <td className="border border-black p-1 text-center text-xs font-bold align-middle leading-none">{data.charged_weight || data.chg_wt || data.chgWt || 0}</td>
           </tr></tbody>
         </table>
 
@@ -244,11 +244,9 @@ const BiltyPrint = () => {
             <div className="border border-black p-2 mb-2 relative bg-white">
               <label className="absolute -top-2 left-2 bg-white px-1 font-bold text-[9px]" style={{ color: 'var(--primary-color, #000)' }}>VALUATION</label>
               <div className="text-xs font-bold flex items-center mt-1">Value Rs: <span className="text-sm font-black ml-1">{data.declared_value}</span></div>
-              {data.gst_through && (
-                <div className="text-xs font-bold flex items-center mt-1">
-                  GST Through: <span className="text-sm font-black ml-1">{data.gst_through}</span>
-                </div>
-              )}
+              <div className="text-xs font-bold flex items-center mt-1">
+                GST Through: <span className="text-sm font-black ml-1">BTC</span>
+              </div>
             </div>
             <div className="border-2 p-2 bg-white" style={{ borderColor: 'var(--primary-color, #000)' }}>
               <strong className="text-xs block mb-2 underline" style={{ color: 'var(--primary-color, #000)' }}>BASIS OF BOOKING:</strong>

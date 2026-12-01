@@ -40,7 +40,7 @@ const Consignments = () => {
         return;
       }
 
-      const response = await api.get('/api/consignments');
+      const response = await api.get('/api/consignments', { params: { summary: 'true' } });
       const dataArray = response.data?.data || response.data || [];
       setConsignments(Array.isArray(dataArray) ? dataArray : []);
       setError('');

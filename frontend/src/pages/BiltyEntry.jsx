@@ -62,7 +62,7 @@ const preferStoredMeasurement = (primary, legacy) => {
   return primary ?? legacy ?? 0;
 };
 
-export default function BiltyEntry({ branchMode = false }) {
+export default function BiltyEntry({ branchMode = false, branchCode: routeBranchCode = '' }) {
   const navigate = useNavigate()
   const { id } = useParams()
   const [branchCode, setBranchCode] = useState('')
@@ -309,7 +309,7 @@ export default function BiltyEntry({ branchMode = false }) {
         await biltyAPI.create(payload)
         toast.success('Bilty Saved - ' + payload.lr_no)
       }
-      navigate('/consignments')
+      navigate(branchMode ? `/branch/${routeBranchCode}/consignments` : '/consignments')
     } catch (err) {
       const errorMsg = err.response?.data?.error || `Failed to ${id ? 'update' : 'create'} bilty`
       if (errorMsg.toLowerCase().includes('already exists') || errorMsg.toLowerCase().includes('duplicate')) {
@@ -502,8 +502,18 @@ export default function BiltyEntry({ branchMode = false }) {
               <div><label className="block text-gray-300 text-sm font-medium mb-1">Declared Value of Goods</label><input type="number" name="declared_value" value={formData.declared_value} onChange={handleChange} className="w-full px-4 py-2 bg-white/5 border border-white/10 rounded-lg text-white" /></div>
               <div><label className="block text-gray-300 text-sm font-medium mb-1">Basis of Booking</label><input type="text" name="basis_of_booking" value={formData.basis_of_booking} onChange={handleChange} placeholder="(1) To Pay (2) To Be (3) Paid" className="w-full px-4 py-2 bg-white/5 border border-white/10 rounded-lg text-white" /></div>
               <div><CustomSelect label="Billed at with M/s" name="bill_to_party" value={formData.bill_to_party} onChange={(e) => setFormData(prev => ({ ...prev, bill_to_party: e.target.value, billed_at_type: e.target.value, gst_through: e.target.value }))} options={billedAtOptions} /></div>
-              <div><label className="block text-gray-300 text-sm font-medium mb-1">Company Name (Auto from Bill To)</label><input type="text" value={billedAtName} readOnly placeholder="Bill To Party select karo" className="w-full px-4 py-2 bg-white/10 border border-white/10 rounded-lg text-white font-bold" /></div>
-              <div className="md:col-span-2"><CustomSelect label="GST Through" name="gst_through" value={formData.gst_through} onChange={(e) => setFormData(prev => ({ ...prev, gst_through: e.target.value, billed_at_type: e.target.value === 'B.T.C.' ? '' : e.target.value, bill_to_party: e.target.value === 'B.T.C.' ? '' : e.target.value }))} options={gstOptions} /></div>
+              <div><label className="block text-gray-300 text-sm font-medium mb-1">Billed At With M/s (Party Name)</label><input type="text" value={billedAtName} readOnly placeholder="Bill To Party select karo" className="w-full px-4 py-2 bg-white/10 border border-white/10 rounded-lg text-white font-bold" /></div>
+              <div className="md:col-span-2"><CustomSelect label="GST Through" name="gst_through" value={formData.gst_through} onChange={(e) => setFormData(prev => {
+                const billToParty = e.target.value === 'B.T.C.' ? '' : e.target.value
+                const billedAt = billToParty === 'CONSIGNOR'
+                  ? prev.consignor_name
+                  : billToParty === 'CONSIGNEE'
+                    ? prev.consignee_name
+                    : billToParty === 'THIRD PARTY'
+                      ? prev.third_party_name
+                      : ''
+                return { ...prev, gst_through: e.target.value, billed_at_type: billToParty, bill_to_party: billToParty, billed_at: billedAt }
+              })} options={gstOptions} /></div>
               
               {formData.bill_to_party === 'THIRD PARTY' && (
                 <>
