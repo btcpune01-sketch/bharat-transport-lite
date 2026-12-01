@@ -207,18 +207,18 @@ const BiltyPrint = () => {
 
         <table className="w-full border-collapse mt-1">
           <thead><tr style={{ backgroundColor: 'var(--bg-accent, #f8f9ff)' }}>
-            <th className="border border-black p-1 text-xs text-center w-[10%]">Pkgs</th>
-            <th className="border border-black p-1 text-xs text-center w-[25%]">Method</th>
-            <th className="border border-black p-1 text-xs text-center w-[15%]">HSN</th>
-            <th className="border border-black p-1 text-xs text-center w-[25%]">Act Wt.</th>
-            <th className="border border-black p-1 text-xs text-center w-[25%]">Chg Wt.</th>
+            <th className="border border-black p-1 text-xs text-center whitespace-nowrap w-[10%]">Pkgs</th>
+            <th className="border border-black p-1 text-xs text-center whitespace-nowrap w-[25%]">Method</th>
+            <th className="border border-black p-1 text-xs text-center whitespace-nowrap w-[15%]">HSN</th>
+            <th className="border border-black p-1 text-xs text-center whitespace-nowrap w-[25%]">Act Wt.</th>
+            <th className="border border-black p-1 text-xs text-center whitespace-nowrap w-[25%]">Chg Wt.</th>
           </tr></thead>
           <tbody><tr>
-            <td className="border border-black p-1 text-center text-xs font-bold align-middle leading-none">{data.no_of_packages}</td>
-            <td className="border border-black p-1 text-center text-xs font-bold align-middle leading-none">{data.method_of_packing || data.package_type}</td>
-            <td className="border border-black p-1 text-center text-xs font-bold align-middle leading-none">{data.hsn_code}</td>
-            <td className="border border-black p-1 text-center text-xs font-bold align-middle leading-none">{data.actual_weight || data.act_wt || data.actWt || 0}</td>
-            <td className="border border-black p-1 text-center text-xs font-bold align-middle leading-none">{data.charged_weight || data.chg_wt || data.chgWt || 0}</td>
+            <td className="border border-black p-1 text-center text-xs font-bold h-8 align-middle leading-none whitespace-nowrap">{data.no_of_packages}</td>
+            <td className="border border-black p-1 text-center text-xs font-bold h-8 align-middle leading-none whitespace-nowrap">{data.method_of_packing || data.package_type}</td>
+            <td className="border border-black p-1 text-center text-xs font-bold h-8 align-middle leading-none whitespace-nowrap">{data.hsn_code}</td>
+            <td className="border border-black p-1 text-center text-xs font-bold h-8 align-middle leading-none whitespace-nowrap">{data.actual_weight || data.act_wt || data.actWt || 0}</td>
+            <td className="border border-black p-1 text-center text-xs font-bold h-8 align-middle leading-none whitespace-nowrap">{data.charged_weight || data.chg_wt || data.chgWt || 0}</td>
           </tr></tbody>
         </table>
 
@@ -245,7 +245,7 @@ const BiltyPrint = () => {
               <label className="absolute -top-2 left-2 bg-white px-1 font-bold text-[9px]" style={{ color: 'var(--primary-color, #000)' }}>VALUATION</label>
               <div className="text-xs font-bold flex items-center mt-1">Value Rs: <span className="text-sm font-black ml-1">{data.declared_value}</span></div>
               <div className="text-xs font-bold flex items-center mt-1">
-                GST Through: <span className="text-sm font-black ml-1">BTC</span>
+                GST Through: <span className="text-sm font-black ml-1">{String(data.gst_through || 'BTC').replace(/\bNBTC\b/gi, 'BTC')}</span>
               </div>
             </div>
             <div className="border-2 p-2 bg-white" style={{ borderColor: 'var(--primary-color, #000)' }}>
@@ -323,6 +323,7 @@ const BiltyPrint = () => {
         @media print {
           .no-print { display: none !important; }
           .bilty-container { margin: 0 !important; border: 2px solid #000 !important; width: 100% !important; page-break-after: always; }
+          .bilty-container.consignee-theme { background: yellow !important; --bg-accent: yellow; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
           body { background: #fff !important; }
         }
       `}</style>
