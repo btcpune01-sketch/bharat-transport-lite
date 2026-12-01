@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Truck } from 'lucide-react';
 import toast from 'react-hot-toast';
@@ -7,6 +7,7 @@ import { useAuth } from '../AuthContext';
 import { canDeleteRecords, confirmRecordDeletion, recordDeletionHeaders } from '../utils/recordDeletion';
 
 const Consignments = ({ branchMode = false, branchCode }) => {
+  const pageSize = 50;
   const { currentUser } = useAuth();
   const canDelete = branchMode ? true : canDeleteRecords(currentUser?.role);
   const navigate = useNavigate();
@@ -16,6 +17,7 @@ const Consignments = ({ branchMode = false, branchCode }) => {
   const [error, setError] = useState('');
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
+  const [page, setPage] = useState(1);
 
   const formatDate = (dateStr) => {
     if (!dateStr) return '-';
@@ -78,25 +80,37 @@ const Consignments = ({ branchMode = false, branchCode }) => {
     setLoading(false);
   };
 
-  const filteredConsignments = consignments.filter(c => {
-    const matchesSearch = !searchTerm ||
-      c.lr_no?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      c.consignor_name?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      c.consignee_name?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      c.from_name?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      c.to_name?.toLowerCase().includes(searchTerm.toLowerCase());
-
-    const matchesStatus = statusFilter === 'all' || c.status === statusFilter;
-    const date = String(c.lr_date || '').slice(0, 10);
+  const dateFilter = searchParams.get('filter');
+  const filteredConsignments = useMemo(() => {
     const now = new Date();
     const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-    const filter = searchParams.get('filter');
-    const matchesDate = filter === 'today'
-      ? date === today
-      : filter === 'month' ? date.startsWith(today.slice(0, 7)) : true;
-
-    return matchesSearch && matchesStatus && matchesDate;
-  });
+    const normalizedSearch = searchTerm.toLowerCase();
+    return consignments.filter(c => {
+      const matchesSearch = !normalizedSearch ||
+        c.lr_no?.toLowerCase().includes(normalizedSearch) ||
+        c.consignor_name?.toLowerCase().includes(normalizedSearch) ||
+        c.consignee_name?.toLowerCase().includes(normalizedSearch) ||
+        c.from_name?.toLowerCase().includes(normalizedSearch) ||
+        c.to_name?.toLowerCase().includes(normalizedSearch);
+      const matchesStatus = statusFilter === 'all' || c.status === statusFilter;
+      const date = String(c.lr_date || '').slice(0, 10);
+      const matchesDate = dateFilter === 'today'
+        ? date === today
+        : dateFilter === 'month' ? date.startsWith(today.slice(0, 7)) : true;
+      return matchesSearch && matchesStatus && matchesDate;
+    });
+  }, [consignments, searchTerm, statusFilter, dateFilter]);
+  const pageCount = Math.max(1, Math.ceil(filteredConsignments.length / pageSize));
+  const currentPage = Math.min(page, pageCount);
+  const visibleConsignments = useMemo(
+    () => filteredConsignments.slice((currentPage - 1) * pageSize, currentPage * pageSize),
+    [filteredConsignments, currentPage]
+  );
+  const statusCounts = useMemo(() => ({
+    booked: consignments.filter(c => c.status === 'Booked').length,
+    inTransit: consignments.filter(c => c.status === 'In-Transit').length,
+    delivered: consignments.filter(c => c.status === 'Delivered').length,
+  }), [consignments]);
 
   const handleDelete = async (id, lr_no) => {
     if (!confirmRecordDeletion()) return;
@@ -176,12 +190,12 @@ const Consignments = ({ branchMode = false, branchCode }) => {
           type="text"
           placeholder="Search by LR no, consignor, consignee, from, to..."
           value={searchTerm}
-          onChange={(e) => setSearchTerm(e.target.value)}
+          onChange={(e) => { setSearchTerm(e.target.value); setPage(1); }}
           className="flex-1 border border-gray-300 rounded-lg px-4 py-2"
         />
         <select
           value={statusFilter}
-          onChange={(e) => setStatusFilter(e.target.value)}
+          onChange={(e) => { setStatusFilter(e.target.value); setPage(1); }}
           className="border border-gray-300 rounded-lg px-4 py-2"
         >
           <option value="all">All Status</option>
@@ -224,7 +238,7 @@ const Consignments = ({ branchMode = false, branchCode }) => {
                   </td>
                 </tr>
               ) : (
-                filteredConsignments.map((c) => (
+                visibleConsignments.map((c) => (
                   <tr key={c.id} className="hover:bg-gray-50">
                     <td className="px-4 py-3 text-sm font-medium text-blue-600">{c.lr_no}</td>
                     <td className="px-4 py-3 text-sm text-gray-700">{formatDate(c.lr_date)}</td>
@@ -276,6 +290,25 @@ const Consignments = ({ branchMode = false, branchCode }) => {
         </div>
       </div>
 
+      {filteredConsignments.length > 0 && (
+        <div className="flex items-center justify-between gap-4 mt-4">
+          <p className="text-sm text-gray-600">
+            Showing {(currentPage - 1) * pageSize + 1}-{Math.min(currentPage * pageSize, filteredConsignments.length)} of {filteredConsignments.length}
+          </p>
+          <div className="flex items-center gap-2">
+            <button type="button" onClick={() => setPage(currentPage - 1)} disabled={currentPage === 1}
+              className="rounded border px-3 py-2 text-sm disabled:cursor-not-allowed disabled:opacity-50">
+              Previous
+            </button>
+            <span className="text-sm text-gray-700">Page {currentPage} of {pageCount}</span>
+            <button type="button" onClick={() => setPage(currentPage + 1)} disabled={currentPage === pageCount}
+              className="rounded border px-3 py-2 text-sm disabled:cursor-not-allowed disabled:opacity-50">
+              Next
+            </button>
+          </div>
+        </div>
+      )}
+
       {!error && <div className="grid grid-cols-1 md:grid-cols-4 gap-4 mt-6">
         <div className="bg-white shadow-md rounded-lg p-4">
           <h3 className="text-sm text-gray-600">Total Consignments</h3>
@@ -284,19 +317,19 @@ const Consignments = ({ branchMode = false, branchCode }) => {
         <div className="bg-white shadow-md rounded-lg p-4">
           <h3 className="text-sm text-gray-600">Booked</h3>
           <p className="text-2xl font-bold text-yellow-600">
-            {consignments.filter(c => c.status === 'Booked').length}
+            {statusCounts.booked}
           </p>
         </div>
         <div className="bg-white shadow-md rounded-lg p-4">
           <h3 className="text-sm text-gray-600">In Transit</h3>
           <p className="text-2xl font-bold text-blue-600">
-            {consignments.filter(c => c.status === 'In-Transit').length}
+            {statusCounts.inTransit}
           </p>
         </div>
         <div className="bg-white shadow-md rounded-lg p-4">
           <h3 className="text-sm text-gray-600">Delivered</h3>
           <p className="text-2xl font-bold text-green-600">
-            {consignments.filter(c => c.status === 'Delivered').length}
+            {statusCounts.delivered}
           </p>
         </div>
       </div>}

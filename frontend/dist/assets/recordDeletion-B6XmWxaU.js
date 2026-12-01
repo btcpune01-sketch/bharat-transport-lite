@@ -1,0 +1,1 @@
+const n="Archive this record? It will be hidden from active lists but retained in the database and backups.",r={"X-Confirm-Record-Deletion":"true"};function t(e){return["admin","manager"].includes(String(e||"").toLowerCase())}function i(){return window.confirm(n)}export{i as a,t as c,r};

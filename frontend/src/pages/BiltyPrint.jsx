@@ -637,9 +637,9 @@ const BiltyPrint = () => {
         .btc-print-root { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
         .btc-bilty-page { width: 210mm; height: 296mm; background: #ffffff; margin: 0 auto 24px; padding: 14mm 11mm; box-sizing: border-box; box-shadow: 0 6px 24px rgba(0, 0, 0, 0.16); font-family: Arial, Helvetica, sans-serif; color: #111111; page-break-after: always; overflow: hidden; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
         .btc-copy-consignor { background-color: #ffffff !important; }
-        .btc-copy-consignee { background-color: #f5dfe4 !important; }
+        .btc-copy-consignee { background-color: #ffffff !important; }
         .btc-copy-consignee .btc-copy-type-box { color: #7b112c !important; }
-        .btc-copy-lorry { background-color: #fde2e2 !important; }
+        .btc-copy-lorry { background-color: #FFF9C4 !important; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
         .btc-copy-lorry .btc-copy-type-box { color: #b91c1c !important; }
         .btc-copy-ho { background-color: #e6f0fc !important; }
         .btc-copy-ho .btc-copy-type-box { color: #1d4ed8 !important; }
