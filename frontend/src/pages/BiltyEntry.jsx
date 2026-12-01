@@ -62,6 +62,78 @@ const preferStoredMeasurement = (primary, legacy) => {
   return primary ?? legacy ?? 0;
 };
 
+const CITY_STORAGE_KEY = 'btc_custom_branches'
+const DEFAULT_CITIES = [
+  { code: 'RAJ', name: 'Rajgarh' },
+  { code: 'DEL', name: 'Delhi' },
+  { code: 'MUM', name: 'Mumbai' },
+  { code: 'JAI', name: 'Jaipur' },
+  { code: 'AHM', name: 'Ahmedabad' }
+]
+
+function readStoredCities() {
+  try {
+    const stored = JSON.parse(localStorage.getItem(CITY_STORAGE_KEY) || '[]')
+    return Array.isArray(stored)
+      ? stored.filter(city => city && typeof city.code === 'string' && typeof city.name === 'string')
+      : []
+  } catch (error) {
+    console.error('Unable to load saved city codes:', error)
+    toast.error('Unable to load saved city codes from this browser.')
+    return []
+  }
+}
+
+function getKnownCities() {
+  const citiesByName = new Map()
+  for (const city of [...DEFAULT_CITIES, ...readStoredCities()]) {
+    citiesByName.set(city.name.trim().toLowerCase(), city)
+  }
+  return [...citiesByName.values()]
+}
+
+function getCityCode(name) {
+  const cityName = name.trim()
+  if (!cityName) return ''
+  const knownCities = getKnownCities()
+  const existingCity = knownCities.find(city => city.name.trim().toLowerCase() === cityName.toLowerCase())
+  if (existingCity) return existingCity.code
+
+  const baseCode = cityName.replace(/[^a-z0-9]/gi, '').slice(0, 3).toUpperCase()
+  if (!baseCode) return ''
+  const usedCodes = new Set(knownCities.map(city => city.code.toUpperCase()))
+  if (!usedCodes.has(baseCode)) return baseCode
+
+  let suffix = 1
+  while (usedCodes.has(`${baseCode}${suffix}`)) suffix += 1
+  return `${baseCode}${suffix}`
+}
+
+function getCityName(code) {
+  if (!code.trim()) return ''
+  return getKnownCities().find(city => city.code.trim().toLowerCase() === code.trim().toLowerCase())?.name || ''
+}
+
+function saveCityMapping(name, code) {
+  const cityName = name.trim()
+  const cityCode = code.trim().toUpperCase()
+  if (!cityName || !cityCode) return
+
+  const cities = readStoredCities()
+  const existingIndex = cities.findIndex(city => city.name.trim().toLowerCase() === cityName.toLowerCase())
+  const city = { code: cityCode, name: cityName, label: `${cityCode} - ${cityName}` }
+  if (existingIndex === -1) cities.push(city)
+  else cities[existingIndex] = city
+
+  try {
+    localStorage.setItem(CITY_STORAGE_KEY, JSON.stringify(cities))
+    window.dispatchEvent(new Event('btc-custom-branches-updated'))
+  } catch (error) {
+    console.error('Unable to save city code:', error)
+    toast.error('Unable to save this city code in your browser storage.')
+  }
+}
+
 export default function BiltyEntry({ branchMode = false, branchCode: routeBranchCode = '' }) {
   const navigate = useNavigate()
   const { id } = useParams()
@@ -77,7 +149,7 @@ export default function BiltyEntry({ branchMode = false, branchCode: routeBranch
   const [customers, setCustomers] = useState([])
 
   const [formData, setFormData] = useState({
-    lr_no: '', lr_date: formatDateForInput(new Date()), branch_code: '', from_name: '', to_code: '', to_name: '',
+    lr_no: '', lr_date: formatDateForInput(new Date()), branch_code: '', from_code: '', from_name: '', to_code: '', to_name: '',
     delivery_type: 'Door Delivery', unloading_party_mobile: '', delivery_godown_address: '', pickup_address: '',
     consignor_name: '', consignor_address: '', consignor_gst: '', consignor_mobile: '', customer_code_consignor: '',
     consignee_name: '', consignee_address: '', consignee_gst: '', consignee_mobile: '', customer_code_consignee: '',
@@ -119,7 +191,7 @@ export default function BiltyEntry({ branchMode = false, branchCode: routeBranch
     biltyAPI.getById(id)
       .then(({ data }) => {
         if (!data || !data.id) throw new Error('The server returned invalid Bilty details')
-        const { from_code: _fromCode, aoc_percent: _aocPercent, ...savedData } = data
+        const { aoc_percent: _aocPercent, ...savedData } = data
         const billToParty = savedData.bill_to_party || savedData.billed_at_type || ''
         const total = [
           'freight', 'aoc_amount', 'eov_charges', 'cover_charges', 'material_mgmt_ch',
@@ -129,6 +201,8 @@ export default function BiltyEntry({ branchMode = false, branchCode: routeBranch
         setFormData(previous => ({
           ...previous,
           ...savedData,
+          from_code: savedData.from_code || getCityCode(savedData.from_name || ''),
+          to_code: savedData.to_code || getCityCode(savedData.to_name || ''),
           actual_weight: preferStoredMeasurement(savedData.actual_weight, savedData.act_wt),
           charged_weight: preferStoredMeasurement(savedData.charged_weight, savedData.chg_wt),
           no_of_packages: preferStoredMeasurement(savedData.no_of_packages, savedData.package_count),
@@ -216,6 +290,19 @@ export default function BiltyEntry({ branchMode = false, branchCode: routeBranch
     if (name === 'lr_no') setLrError('')
     setFormData(prev => {
       const newData = { ...prev, [name]: value }
+      if (name === 'from_name' || name === 'to_name') {
+        newData[`${name.split('_')[0]}_code`] = getCityCode(value)
+      }
+      if (name === 'from_code' || name === 'to_code') {
+        const cityName = getCityName(value)
+        if (cityName) newData[`${name.split('_')[0]}_name`] = cityName
+      }
+      if (name === 'basis_of_booking') {
+        const basis = value.toLowerCase().replace(/^\s*\(\d+\)\s*/, '').trim()
+        if (basis.includes('to pay')) newData.gst_through = 'CONSIGNEE'
+        else if (basis.includes('to be billed') || basis.includes('tbb') || basis.includes('to bb')) newData.gst_through = 'CONSIGNOR'
+        else if (basis.includes('paid') || basis.replace(/[^a-z]/g, '').includes('btc')) newData.gst_through = 'B.T.C.'
+      }
       if (name === 'method_of_packing' || name === 'package_type') {
         newData.method_of_packing = value
         newData.package_type = value
@@ -256,6 +343,7 @@ export default function BiltyEntry({ branchMode = false, branchCode: routeBranch
   }
 
   const handleBranchSelect = (type, branch) => {
+    if (type === 'to') saveCityMapping(branch.name, branch.code)
     setFormData(prev => {
       const next = { ...prev, [`${type}_code`]: branch.code }
       if (type === 'from' || type === 'to') next[`${type}_name`] = branch.name
@@ -273,6 +361,8 @@ export default function BiltyEntry({ branchMode = false, branchCode: routeBranch
       toast.error('Enter a valid GSTIN for the Third Party')
       return
     }
+    saveCityMapping(formData.from_name, formData.from_code)
+    saveCityMapping(formData.to_name, formData.to_code)
     setLoading(true)
     try {
       const billedAt = formData.bill_to_party === 'CONSIGNOR'
@@ -282,7 +372,7 @@ export default function BiltyEntry({ branchMode = false, branchCode: routeBranch
           : formData.bill_to_party === 'THIRD PARTY'
             ? formData.third_party_name
             : formData.bill_to_party === 'PAID' ? 'Paid' : ''
-      const { from_code: _fromCode, aoc_percent: _aocPercent, ...payloadData } = formData
+      const { aoc_percent: _aocPercent, ...payloadData } = formData
       const payload = {
         ...payloadData,
         ...(branchMode ? { branch_code: branchCode } : {}),
@@ -367,9 +457,11 @@ export default function BiltyEntry({ branchMode = false, branchCode: routeBranch
               ) : (
                 <div><CreatableBranchSelect label="Branch" value={formData.branch_code} onChange={(branch) => handleBranchSelect('branch', branch)} required /></div>
               )}
-              <div><label className="block text-gray-300 text-sm font-medium mb-1">From Name / Origin *</label><input type="text" name="from_name" value={formData.from_name} onChange={handleChange} required className="w-full px-4 py-2 bg-white/5 border border-white/10 rounded-lg text-white" /></div>
-              <div><CreatableBranchSelect label="To Code" value={formData.to_code} onChange={(branch) => handleBranchSelect('to', branch)} required /></div>
-              <div><label className="block text-gray-300 text-sm font-medium mb-1">To Name *</label><input type="text" name="to_name" value={formData.to_name} onChange={handleChange} required className="w-full px-4 py-2 bg-white/5 border border-white/10 rounded-lg text-white" /></div>
+              <div><label className="block text-gray-300 text-sm font-medium mb-1">From Name / Origin *</label><input type="text" name="from_name" value={formData.from_name} onChange={handleChange} onBlur={() => saveCityMapping(formData.from_name, formData.from_code)} required className="w-full px-4 py-2 bg-white/5 border border-white/10 rounded-lg text-white" /></div>
+              <div><label className="block text-gray-300 text-sm font-medium mb-1">From Code</label><input type="text" name="from_code" value={formData.from_code} onChange={handleChange} onBlur={() => saveCityMapping(formData.from_name, formData.from_code)} className="w-full px-4 py-2 bg-white/5 border border-white/10 rounded-lg text-white" /></div>
+              <div><label className="block text-gray-300 text-sm font-medium mb-1">To Name *</label><input type="text" name="to_name" value={formData.to_name} onChange={handleChange} onBlur={() => saveCityMapping(formData.to_name, formData.to_code)} required className="w-full px-4 py-2 bg-white/5 border border-white/10 rounded-lg text-white" /></div>
+              <div><label className="block text-gray-300 text-sm font-medium mb-1">To Code</label><input type="text" name="to_code" value={formData.to_code} onChange={handleChange} onBlur={() => saveCityMapping(formData.to_name, formData.to_code)} required className="w-full px-4 py-2 bg-white/5 border border-white/10 rounded-lg text-white" /></div>
+              <div><CreatableBranchSelect label="Select / Add To City" value={formData.to_code} onChange={(branch) => handleBranchSelect('to', branch)} /></div>
               <div><CustomSelect label="Delivery Type" name="delivery_type" value={formData.delivery_type} onChange={handleChange} options={deliveryOptions} required /></div>
               <div><label className="block text-gray-300 text-sm font-medium mb-1">Unloading Party Mobile</label><input type="text" name="unloading_party_mobile" value={formData.unloading_party_mobile} onChange={handleChange} className="w-full px-4 py-2 bg-white/5 border border-white/10 rounded-lg text-white" /></div>
               <div className="md:col-span-2"><label className="block text-gray-300 text-sm font-medium mb-1">Delivery Godown Address</label><input type="text" name="delivery_godown_address" value={formData.delivery_godown_address} onChange={handleChange} className="w-full px-4 py-2 bg-white/5 border border-white/10 rounded-lg text-white" /></div>
