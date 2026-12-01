@@ -43,6 +43,42 @@ const savePartyIfNew = (p) => {
   return np;
 };
 
+const ROUTE_CITY_CODES_KEY = 'btc_route_city_codes';
+const getRouteCityCodes = () => {
+  try {
+    const stored = JSON.parse(localStorage.getItem(ROUTE_CITY_CODES_KEY) || '{}');
+    return stored && typeof stored === 'object' && !Array.isArray(stored) ? stored : {};
+  } catch {
+    return {};
+  }
+};
+const routeCodeForCity = (cityName, codes) => {
+  const city = String(cityName || '').trim().toUpperCase();
+  if (!city) return '';
+  const existing = Object.entries(codes).find(([, name]) => String(name || '').trim().toUpperCase() === city);
+  if (existing) return existing[0];
+  const base = city.replace(/[^A-Z]/g, '').slice(0, 3);
+  if (!base) return '';
+  if (!codes[base]) return base;
+  for (let suffix = 1; ; suffix += 1) {
+    const candidate = `${base}${suffix}`;
+    if (!codes[candidate]) return candidate;
+  }
+};
+const saveRouteCityCode = (code, cityName) => {
+  const normalizedCode = String(code || '').trim().toUpperCase();
+  const normalizedCity = String(cityName || '').trim().toUpperCase();
+  if (!normalizedCode || !normalizedCity) return;
+  const codes = getRouteCityCodes();
+  Object.entries(codes).forEach(([savedCode, savedCity]) => {
+    if (String(savedCity || '').trim().toUpperCase() === normalizedCity && savedCode !== normalizedCode) {
+      delete codes[savedCode];
+    }
+  });
+  codes[normalizedCode] = normalizedCity;
+  localStorage.setItem(ROUTE_CITY_CODES_KEY, JSON.stringify(codes));
+};
+
 const getUsedNumbers = (branchId) => {
   const set = new Set();
   try {
@@ -80,10 +116,10 @@ export const freeLRNumber = (branchId, lrNo) => {
   localStorage.setItem(key, JSON.stringify(arr));
 };
 
-const Field = ({ label, name, value, onChange, type = 'text', placeholder = '', readOnly = false, disabled = false }) => (
+const Field = ({ label, name, value, onChange, onBlur, type = 'text', placeholder = '', readOnly = false, disabled = false }) => (
   <label className="flex flex-col gap-1 text-sm font-bold">
     <span>{label}</span>
-    <input type={type} name={name} value={value ?? ''} onChange={onChange} placeholder={placeholder} readOnly={readOnly} disabled={disabled}
+    <input type={type} name={name} value={value ?? ''} onChange={onChange} onBlur={onBlur} placeholder={placeholder} readOnly={readOnly} disabled={disabled}
       className={`border border-gray-300 p-2 rounded font-normal w-full ${readOnly || disabled ? 'bg-gray-100 cursor-not-allowed' : 'bg-white'}`} />
   </label>
 );
@@ -118,7 +154,7 @@ const emptyForm = {
   issuing_office: '', insurance_company: '', policy_no: '', insurance_date: '', insurance_amount: '',
   freight: '', aoc_amount: '', eov_charges: '', cover_charges: '', material_mgmt_ch: '',
   collection_charges: '', door_dly_charges: '', pass_cc_charges: '', enroute_charges: '', statistical_charges: '', misc_charges: '',
-  grand_total: '', declared_value: '', invoice_value: '', basis_of_booking: 'TO_PAY', billed_at: '', gst_through: 'CONSIGNOR',
+  grand_total: '', declared_value: '', invoice_value: '', basis_of_booking: 'TO_PAY', billed_at: '', gst_through: 'CONSIGNEE',
   includeMR: false, mr_party_name: '', mr_amount: '', mr_payment_mode: 'Cash', mr_remarks: '', rv_no: '', rv_dt: '', rv_am: '',
 };
 
@@ -215,13 +251,33 @@ const BiltyEntry = () => {
     const { name, value, type, checked } = e.target;
     if (name === 'branch_id' && !isAdminUrl) return;
     let v = value;
-    if (['consignor_name', 'consignee_name', 'consignor_gst', 'consignee_gst', 'from_name', 'to_name', 'lorry_no', 'method_of_packing', 'mr_party_name'].includes(name)) v = value.toUpperCase();
+    if (['consignor_name', 'consignee_name', 'consignor_gst', 'consignee_gst', 'from_name', 'to_name', 'from_code', 'to_code', 'lorry_no', 'method_of_packing', 'mr_party_name'].includes(name)) v = value.toUpperCase();
     setForm(p => {
       const next = { ...p, [name]: type === 'checkbox' ? checked : v };
       if (name === 'declared_value') next.invoice_value = v;
       if (name === 'invoice_value') next.declared_value = v;
+      if (name === 'from_name') next.from_code = routeCodeForCity(v, getRouteCityCodes());
+      if (name === 'to_name') next.to_code = routeCodeForCity(v, getRouteCityCodes());
+      if (name === 'from_code' || name === 'to_code') {
+        const cityName = Object.entries(getRouteCityCodes()).find(([code]) => code.toUpperCase() === v.trim().toUpperCase())?.[1];
+        if (cityName) next[name === 'from_code' ? 'from_name' : 'to_name'] = cityName;
+      }
+      if (name === 'basis_of_booking') {
+        const basis = String(v).trim().toUpperCase();
+        if (basis === 'TO_PAY' || basis === 'TO PAY') next.gst_through = 'CONSIGNEE';
+        else if (basis === 'TO_BE_BILLED' || basis === 'TO BE BILLED' || basis === 'TO BB' || basis === 'TBB') next.gst_through = 'CONSIGNOR';
+        else if (basis === 'PAID' || basis === 'BTC') next.gst_through = 'BTC';
+      }
       return next;
     });
+  };
+
+  const handleRouteBlur = (e) => {
+    const { name } = e.target;
+    const isFrom = name === 'from_name' || name === 'from_code';
+    const code = isFrom ? form.from_code : form.to_code;
+    const city = isFrom ? form.from_name : form.to_name;
+    saveRouteCityCode(code, city);
   };
 
   const pickParty = (party, type) => {
@@ -340,10 +396,10 @@ const BiltyEntry = () => {
         <div className="border rounded p-4">
           <h2 className="font-bold text-lg mb-3">Route Details</h2>
           <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-            <Field label="From Code" name="from_code" value={form.from_code} onChange={handleChange} />
-            <Field label="From Name" name="from_name" value={form.from_name} onChange={handleChange} />
-            <Field label="To Code" name="to_code" value={form.to_code} onChange={handleChange} />
-            <Field label="To Name" name="to_name" value={form.to_name} onChange={handleChange} />
+            <Field label="From Code" name="from_code" value={form.from_code} onChange={handleChange} onBlur={handleRouteBlur} />
+            <Field label="From Name" name="from_name" value={form.from_name} onChange={handleChange} onBlur={handleRouteBlur} />
+            <Field label="To Code" name="to_code" value={form.to_code} onChange={handleChange} onBlur={handleRouteBlur} />
+            <Field label="To Name" name="to_name" value={form.to_name} onChange={handleChange} onBlur={handleRouteBlur} />
             <SelectField label="Delivery Type" name="delivery_type" value={form.delivery_type} onChange={handleChange}><option>DOOR DELIVERY</option><option>GODOWN DELIVERY</option><option>SELF DELIVERY</option></SelectField>
             <Field label="Issuing Office" name="issuing_office" value={form.issuing_office} onChange={handleChange} />
             <Field label="Delay Days" name="delay_days" value={form.delay_days} onChange={handleChange} type="number" />
