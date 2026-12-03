@@ -267,7 +267,7 @@ async function runMigrations() {
     `CREATE TABLE IF NOT EXISTS routes (id SERIAL PRIMARY KEY, from_city TEXT NOT NULL, to_city TEXT NOT NULL, distance_km NUMERIC, via TEXT, estimated_days INTEGER, is_active BOOLEAN DEFAULT TRUE, created_at TIMESTAMP DEFAULT NOW())`,
     `CREATE TABLE IF NOT EXISTS consignments (id SERIAL PRIMARY KEY, lr_no TEXT NOT NULL, lr_date DATE, branch_id INTEGER, branch_code TEXT, from_name TEXT, to_name TEXT, consignor_code TEXT, consignor_name TEXT, consignor_address TEXT, consignor_gst TEXT, consignee_code TEXT, consignee_name TEXT, consignee_address TEXT, consignee_gst TEXT, invoice_no TEXT, invoice_date TEXT, po_no TEXT, lorry_no TEXT, driver_name TEXT, driver_mobile TEXT, delivery_type TEXT DEFAULT 'DOOR DELIVERY', packages TEXT, no_of_packages TEXT, method_of_packing TEXT, hsn_code TEXT, actual_weight TEXT, charged_weight TEXT, material_desc TEXT, description TEXT, eway_bill_no TEXT, length TEXT, width TEXT, height TEXT, total_cft TEXT, cft_cmt TEXT, declared_value TEXT, basis_party TEXT, basis_booking TEXT DEFAULT 'TO PAY', rv_no TEXT, rv_dt TEXT, rv_am TEXT, insurance_company TEXT, policy_no TEXT, insurance_amount TEXT, freight TEXT, aoc_percent TEXT, material_mgmt_ch TEXT, material_charges TEXT, collection_charges TEXT, door_dly_charges TEXT, door_delivery TEXT, misc_charges TEXT, grand_total TEXT, status TEXT DEFAULT 'Booked', payment_status TEXT DEFAULT 'Unpaid', mr_no TEXT, pod_status TEXT DEFAULT 'Pending', pod_date DATE, pod_remarks TEXT, from_state TEXT, to_state TEXT, transporter_id TEXT, transporter_name TEXT, eway_valid_upto DATE, created_by TEXT, created_at TIMESTAMP DEFAULT NOW(), updated_at TIMESTAMP DEFAULT NOW())`,
     `CREATE TABLE IF NOT EXISTS pod_records (id SERIAL PRIMARY KEY, lr_no TEXT NOT NULL, branch_id INTEGER, delivery_date DATE, delivered_by TEXT, receiver_name TEXT, receiver_signature TEXT, receiver_phone TEXT, delivery_remarks TEXT, photo_url TEXT, status TEXT DEFAULT 'Delivered', created_at TIMESTAMP DEFAULT NOW())`,
-    `CREATE TABLE IF NOT EXISTS bill_book (id SERIAL PRIMARY KEY, bill_no TEXT, bill_date DATE, branch_id INTEGER, party_name TEXT, party_code TEXT, party_gst TEXT, party_address TEXT, from_name TEXT, to_name TEXT, consignor_name TEXT, consignee_name TEXT, vehicle_no TEXT, po_no TEXT, lr_nos TEXT, amount TEXT, gst_amount TEXT, total_amount TEXT, grand_total NUMERIC DEFAULT 0, advance_received NUMERIC DEFAULT 0, balance_due NUMERIC DEFAULT 0, net_balance NUMERIC DEFAULT 0, trip_subtotal NUMERIC DEFAULT 0, gst_percent NUMERIC DEFAULT 0, invoice_no TEXT, invoice_date DATE, amount_in_words TEXT, payment_mode TEXT, payment_details TEXT, remarks TEXT, status TEXT DEFAULT 'Pending', payment_status TEXT DEFAULT 'Unpaid', mr_no TEXT, branch_code TEXT, customer_id INTEGER, created_at TIMESTAMP DEFAULT NOW(), updated_at TIMESTAMP DEFAULT NOW())`,
+    `CREATE TABLE IF NOT EXISTS bill_book (id SERIAL PRIMARY KEY, bill_no TEXT, bill_date DATE, branch_id INTEGER, party_name TEXT, party_code TEXT, party_gst TEXT, party_address TEXT, from_name TEXT, to_name TEXT, consignor_name TEXT, consignee_name TEXT, vehicle_no TEXT, po_no TEXT, bilty_id INTEGER REFERENCES consignments(id) ON DELETE RESTRICT, lr_nos TEXT, amount TEXT, gst_amount TEXT, total_amount TEXT, grand_total NUMERIC DEFAULT 0, advance_received NUMERIC DEFAULT 0, balance_due NUMERIC DEFAULT 0, net_balance NUMERIC DEFAULT 0, trip_subtotal NUMERIC DEFAULT 0, gst_percent NUMERIC DEFAULT 0, invoice_no TEXT, invoice_date DATE, amount_in_words TEXT, payment_mode TEXT, payment_details TEXT, remarks TEXT, status TEXT DEFAULT 'Pending', payment_status TEXT DEFAULT 'Unpaid', payment_received_date DATE, mr_no TEXT, branch_code TEXT, customer_id INTEGER, created_at TIMESTAMP DEFAULT NOW(), updated_at TIMESTAMP DEFAULT NOW())`,
     `CREATE TABLE IF NOT EXISTS bill_items (id SERIAL PRIMARY KEY, bill_id INTEGER REFERENCES bill_book(id) ON DELETE RESTRICT, lr_no TEXT, invoice_no TEXT, from_name TEXT, to_name TEXT, weight_mt NUMERIC DEFAULT 0, packages INTEGER DEFAULT 0, freight NUMERIC DEFAULT 0, loading NUMERIC DEFAULT 0, unloading NUMERIC DEFAULT 0, other_charges NUMERIC DEFAULT 0, total NUMERIC DEFAULT 0, created_at TIMESTAMP DEFAULT NOW())`,
     `CREATE TABLE IF NOT EXISTS money_receipts (id SERIAL PRIMARY KEY, mr_no TEXT UNIQUE NOT NULL, mr_date DATE NOT NULL, branch_id INTEGER, party_type TEXT NOT NULL, party_name TEXT NOT NULL, bilty_id INTEGER, bilty_lr_no TEXT, bill_id INTEGER, bill_no TEXT, amount NUMERIC NOT NULL, payment_mode TEXT DEFAULT 'Cash', is_advance BOOLEAN DEFAULT FALSE, remarks TEXT, created_by TEXT, created_at TIMESTAMP DEFAULT NOW(), updated_at TIMESTAMP DEFAULT NOW())`,
     `CREATE TABLE IF NOT EXISTS party_ledger (id SERIAL PRIMARY KEY, party_code TEXT NOT NULL, branch_id INTEGER, transaction_date DATE, transaction_type TEXT, reference_no TEXT, debit NUMERIC DEFAULT 0, credit NUMERIC DEFAULT 0, balance NUMERIC DEFAULT 0, remarks TEXT, created_at TIMESTAMP DEFAULT NOW())`,
@@ -877,6 +877,8 @@ async function runMigrations() {
   await addColumnIfNotExists('bill_book', 'branch_id', 'INTEGER');
   await addColumnIfNotExists('bill_book', 'updated_at', 'TIMESTAMP DEFAULT NOW()');
   await addColumnIfNotExists('bill_book', 'payment_status', "TEXT DEFAULT 'Unpaid'");
+  await addColumnIfNotExists('bill_book', 'bilty_id', 'INTEGER REFERENCES consignments(id) ON DELETE RESTRICT');
+  await addColumnIfNotExists('bill_book', 'payment_received_date', 'DATE');
   await addColumnIfNotExists('bill_book', 'party_gst', 'TEXT');
   await addColumnIfNotExists('bill_book', 'party_address', 'TEXT');
   await addColumnIfNotExists('bill_book', 'from_name', 'TEXT');
@@ -1630,7 +1632,7 @@ app.get('/api/dashboard/pending-amount', authMiddleware, async (req, res) => {
     if (scope.forbidden) return res.status(403).json({ error: 'Your account is not assigned to a branch.' });
     const branch = buildBranchCondition(scope);
     const result = await pool.query(
-      `SELECT id, lr_no, lr_date, consignor_name, consignee_name, grand_total, branch_code
+      `SELECT id, lr_no, lr_date, invoice_no, consignor_name, consignee_name, grand_total, branch_code
        FROM consignments
        WHERE COALESCE(payment_status, 'Unpaid') = 'Unpaid'
          AND COALESCE(is_deleted, FALSE) = FALSE
@@ -1735,7 +1737,7 @@ app.patch('/api/dashboard/pending-amount/:id', authMiddleware, async (req, res) 
 // STEP 2 - Cleared Amount List
 app.get('/api/dashboard/cleared-amount', authMiddleware, async (req, res) => {
   try {
-    let query = `SELECT id, lr_no, lr_date, branch_id, branch_code, consignor_name, consignee_name, grand_total, payment_status, cleared_at, cleared_by FROM consignments WHERE (payment_status = 'Paid' OR payment_status = 'Cleared' OR cleared_at IS NOT NULL) AND COALESCE(is_deleted, FALSE) = FALSE`;
+    let query = `SELECT id, lr_no, lr_date, invoice_no, branch_id, branch_code, consignor_name, consignee_name, grand_total, payment_status, cleared_at, cleared_by FROM consignments WHERE (payment_status = 'Paid' OR payment_status = 'Cleared' OR cleared_at IS NOT NULL) AND COALESCE(is_deleted, FALSE) = FALSE`;
     const params = [];
     if (req.user.role === 'branch' || req.user.role === 'branch_user') {
       params.push(req.user.branch_id);
@@ -3537,6 +3539,20 @@ app.post('/api/bills', authMiddleware, validateBill, checkBillValidation, async 
     if (!bill.bill_no) {
       bill.bill_no = (await getBranchDocumentNumber(client, bill.branch_id, 'bill')).number;
     }
+    bill.bilty_id = null;
+    if (items.length === 1 && items[0].lr_no && items[0].invoice_no) {
+      const biltyResult = await client.query(
+        `SELECT id
+         FROM consignments
+         WHERE lr_no = $1
+           AND invoice_no = $2
+           AND COALESCE(is_deleted, FALSE) = FALSE
+         ORDER BY id
+         LIMIT 2`,
+        [items[0].lr_no, items[0].invoice_no]
+      );
+      if (biltyResult.rows.length === 1) bill.bilty_id = biltyResult.rows[0].id;
+    }
     const fields = Object.keys(bill);
     const values = Object.values(bill);
     const result = await client.query(`INSERT INTO bill_book (${fields.join(', ')}) VALUES (${fields.map((_, i) => `$${i + 1}`).join(', ')}) RETURNING *`, values);
@@ -3551,6 +3567,48 @@ app.post('/api/bills', authMiddleware, validateBill, checkBillValidation, async 
     res.status(err.message === 'Your account is not assigned to a branch.' ? 403 : 500)
       .json({ error: err.message });
   } finally { client?.release(); }
+});
+
+app.post('/api/bills/:id/payment-received', authMiddleware, async (req, res) => {
+  const role = String(req.user?.role || '').toLowerCase();
+  if (!['admin', 'manager'].includes(role)) {
+    return res.status(403).json({ error: 'Only admins and managers can record bill payments.' });
+  }
+  try {
+    const branchId = req.user.role === 'admin'
+      ? await resolveAdminBranchId(req, res)
+      : safeUserBranchId(req);
+    if (branchId === undefined) return;
+    if (branchId === 0) return res.status(403).json({ error: 'Your account is not assigned to a branch.' });
+    const branchCondition = branchId === null ? '' : 'AND branch_id = $2';
+    const params = branchId === null ? [req.params.id] : [req.params.id, branchId];
+    const result = await pool.query(
+      `UPDATE bill_book
+       SET payment_status = 'Received', payment_received_date = CURRENT_DATE
+       WHERE id = $1
+         AND COALESCE(is_deleted, FALSE) = FALSE
+         AND COALESCE(payment_status, '') <> 'Received'
+         ${branchCondition}
+       RETURNING *`,
+      params
+    );
+    if (result.rows.length > 0) return res.json(result.rows[0]);
+
+    const existing = await pool.query(
+      `SELECT * FROM bill_book
+       WHERE id = $1 AND COALESCE(is_deleted, FALSE) = FALSE
+         ${branchCondition}`,
+      params
+    );
+    if (existing.rows.length === 0) return res.status(404).json({ error: 'Bill not found' });
+    if (existing.rows[0].payment_status !== 'Received') {
+      return res.status(409).json({ error: 'Bill payment status could not be updated.' });
+    }
+    return res.json(existing.rows[0]);
+  } catch (error) {
+    console.error('POST /api/bills/:id/payment-received error:', error.message);
+    return res.status(500).json({ error: 'Unable to record the bill payment received.' });
+  }
 });
 
 app.put('/api/bills/:id', authMiddleware, validateBill, checkBillValidation, async (req, res) => {

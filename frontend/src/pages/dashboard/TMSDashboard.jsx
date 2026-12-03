@@ -195,6 +195,10 @@ function biltyDateKey(v) {
   if (isNaN(d.getTime())) return ''
   return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`
 }
+function displayDate(value) {
+  const match = String(value || '').match(/^(\d{4})-(\d{2})-(\d{2})/)
+  return match ? `${match[3]}/${match[2]}/${match[1]}` : (value || '—')
+}
 function todayKey() {
   const d = new Date()
   return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`
@@ -233,18 +237,6 @@ function isRowForCurrentBranch(row, branchSlug, activeBranch) {
     return n === want || (wantCode && n === wantCode) || (wantName && n === wantName)
   })
 }
-function loadSavedLinks(branchSlug) {
-  try {
-    const key = branchSlug && branchSlug !== 'global' ? `btc_bill_bilty_links_${normalizeBranch(branchSlug)}` : 'btc_bill_bilty_links'
-    const raw = localStorage.getItem(key) || '{}'
-    const obj = JSON.parse(raw)
-    return obj && typeof obj === 'object' ? obj : {}
-  } catch (e) { return {} }
-}
-function savedLinksKey(branchSlug) {
-  return branchSlug && branchSlug !== 'global' ? `btc_bill_bilty_links_${normalizeBranch(branchSlug)}` : 'btc_bill_bilty_links'
-}
-
 function dashboardCacheKey(branchSlug, userId) {
   const b = branchSlug && branchSlug !== 'global' ? `branch_${String(branchSlug).toLowerCase().replace(/[^a-z0-9]/g,'_')}` : 'admin_global'
   const u = userId ? `_${String(userId)}` : ''
@@ -291,9 +283,7 @@ export default function TMSDashboard({ branch }) {
   const [billBoxTab, setBillBoxTab] = useState('pending')
   const [billToClear, setBillToClear] = useState(null)
   const [clearingBill, setClearingBill] = useState(false)
-  const [linkingBill, setLinkingBill] = useState(null)
-  const [linkLrNo, setLinkLrNo] = useState('')
-  const [linking, setLinking] = useState(false)
+  const [receivingBillId, setReceivingBillId] = useState(null)
   const [viewBill, setViewBill] = useState(null)
   const [branches, setBranches] = useState([])
   const [statsUnavailable, setStatsUnavailable] = useState(false)
@@ -307,7 +297,6 @@ export default function TMSDashboard({ branch }) {
   const [refreshKey, setRefreshKey] = useState(0)
   const [branchSession, setBranchSession] = useState(null)
   const [documentSeriesStatus, setDocumentSeriesStatus] = useState([])
-  const [savedLinks, setSavedLinks] = useState(() => loadSavedLinks(branchSlug))
   const isAdmin = isAdminUser && !isBranchDashboard
   const menuItems = [
     ...navigation,
@@ -316,10 +305,6 @@ export default function TMSDashboard({ branch }) {
   const quickActions = isAdmin
     ? adminQuickActions
     : adminQuickActions.filter((item) => !item.adminOnly && (isBranchDashboard || item.path !== 'user-management'))
-
-  useEffect(() => {
-    setSavedLinks(loadSavedLinks(branchSlug))
-  }, [branchSlug])
 
   useEffect(() => {
     if (!isBranchDashboard) return
@@ -702,57 +687,25 @@ export default function TMSDashboard({ branch }) {
     }
   }
 
-  async function linkBillToBilty() {
-    if (!linkingBill || !linkLrNo.trim()) return
-    const lr = linkLrNo.trim().toUpperCase()
-    const billNo = linkingBill.bill_no || linkingBill.invoice_no || linkingBill.bill_number || ''
-    setLinking(true)
+  async function markBillPaymentReceived(bill) {
+    if (!bill?.id || !window.confirm('Kya is Bill ka payment mil gaya hai?')) return
+    setReceivingBillId(bill.id)
     const params = {}
     if (isBranchDashboard) {
       params.branch = branchSlug
       if (activeBranch?.id) params.branch_id = activeBranch.id
     }
     try {
-      let linked = false
-      let lastError = null
-      try {
-        await api.patch(`/bills/${linkingBill.id}`, { lr_no: lr, lrNo: lr, bilty_no: lr, lr_numbers: [lr] }, { params })
-        linked = true
-      } catch (e1) { lastError = e1 }
-      if (!linked) {
-        try {
-          await api.patch(`/bills/${linkingBill.id}`, { lr_no: lr }, { params })
-          linked = true
-        } catch (e2) { lastError = e2 }
-      }
-      if (!linked) {
-        try {
-          await api.put(`/bills/${linkingBill.id}`, { ...linkingBill, lr_no: lr, bilty_no: lr }, { params })
-          linked = true
-        } catch (e3) { lastError = e3 }
-      }
-      if (!linked) {
-        try {
-          await api.post(`/bills/${linkingBill.id}/link-bilty`, { lr_no: lr, lrNo: lr }, { params })
-          linked = true
-        } catch (e4) { lastError = e4 }
-      }
-      if (!linked && lastError) {
-        console.warn('Server ne Link save nahi kiya, par Dashboard me dikhayenge:', lastError)
-      }
-      const nextLinks = { ...loadSavedLinks(branchSlug), [lr]: billNo }
-      try { localStorage.setItem(savedLinksKey(branchSlug), JSON.stringify(nextLinks)) } catch (e) {}
-      setSavedLinks(nextLinks)
-      setAllBills((prev) => prev.map((b) => String(b.id) === String(linkingBill.id) ? { ...b, lr_no: lr, lrNo: lr, bilty_no: lr, lr_numbers: [lr] } : b))
-      toast.success(`Bill ${billNo} ab Bilty ${lr} se connect ho gaya.`)
-      setLinkingBill(null)
-      setLinkLrNo('')
+      const response = await api.post(`/bills/${bill.id}/payment-received`, {}, { params })
+      const updatedBill = response.data
+      setAllBills((prev) => prev.map((item) => String(item.id) === String(bill.id) ? { ...item, ...updatedBill } : item))
+      setViewBill((prev) => prev && String(prev.id) === String(bill.id) ? { ...prev, ...updatedBill } : prev)
+      toast.success(`Bill ${bill.bill_no || ''}: Payment Received.`)
     } catch (error) {
-      console.error('Unable to link bill to bilty:', error)
-      const msg = error?.response?.data?.error || error?.response?.data?.message || error?.message || 'Link nahi ho paya.'
-      toast.error(`Link nahi ho paya: ${msg}`)
+      console.error('Unable to record received bill payment:', error)
+      toast.error(error.response?.data?.error || 'Unable to record this bill payment.')
     } finally {
-      setLinking(false)
+      setReceivingBillId(null)
     }
   }
 
@@ -806,7 +759,8 @@ export default function TMSDashboard({ branch }) {
   const displayMonthRevenue = (monthRows.length > 0 ? monthPendingTotal : Number(getStat('month_revenue')))
   const displayPendingAmount = (safePendingRows.length > 0 ? pendingTotal : Number(getStat('pending_amount', 'pendingAmount')))
 
-  const billBalance = (b) => Number(b?.net_balance ?? b?.balance_due ?? b?.grand_total ?? 0)
+  const isBillPaymentReceived = (b) => ['received', 'paid', 'cleared'].includes(String(b?.payment_status || b?.status || '').toLowerCase())
+  const billBalance = (b) => isBillPaymentReceived(b) ? 0 : Number(b?.net_balance ?? b?.balance_due ?? b?.grand_total ?? 0)
   const billNoOf = (b) => b?.bill_no || b?.invoice_no || b?.bill_number || b?.billNo || ''
   const billGrandTotal = (b) => Number(b?.grand_total ?? b?.total_amount ?? b?.amount ?? 0)
   const billTotalAmount = safeAllBills.reduce((s, b) => s + billGrandTotal(b), 0)
@@ -815,33 +769,46 @@ export default function TMSDashboard({ branch }) {
   const billTotalCount = safeAllBills.length
   const displayBillAmount = billTotalAmount
 
-  const billByLr = {}
-  safeAllBills.forEach((b) => {
-    const direct = [b.lr_no, b.lrNo, b.bilty_no, b.biltyNo].filter(Boolean)
-    const arr = Array.isArray(b.lr_numbers) ? b.lr_numbers : (Array.isArray(b.lr_nos) ? b.lr_nos : (Array.isArray(b.bilty_numbers) ? b.bilty_numbers : []))
-    const itemLrs = Array.isArray(b.items) ? b.items.map((i) => i.lr_no || i.lrNo || i.bilty_no).filter(Boolean) : []
-    ;[...direct, ...arr, ...itemLrs].forEach((lr) => { if (lr) billByLr[String(lr).trim().toUpperCase()] = b })
-  })
-  Object.entries(savedLinks || {}).forEach(([lr, savedBillNo]) => {
-    const key = String(lr || '').trim().toUpperCase()
-    if (!key) return
-    if (billByLr[key]) return
-    const found = safeAllBills.find((b) => billNoOf(b) === savedBillNo)
-    if (found) billByLr[key] = found
-    else if (savedBillNo) billByLr[key] = { bill_no: savedBillNo, invoice_no: savedBillNo, grand_total: 0, net_balance: 0, balance_due: 0, lr_no: key }
-  })
   function findBillForBilty(entry) {
-    return billByLr[String(entry.lr_no || '').trim().toUpperCase()] || null
+    return safeAllBills.find((bill) => String(bill.bilty_id || '') === String(entry.id || '')) || null
   }
   function getBiltyBillingStatus(entry) {
     const bill = findBillForBilty(entry)
     if (!bill) return { label: 'Billing pending', sub: 'Is Bilty ka Bill abhi nahi bana hai', cls: 'bg-red-100 text-red-700', dot: 'bg-red-500' }
-    const isPaid = billBalance(bill) <= 0 && bill.grand_total
-    if (bill.grand_total === 0 && savedLinks[String(entry.lr_no || '').trim().toUpperCase()]) {
-      return { label: `Bill ${billNoOf(bill)} - Bill Done`, sub: `Is Bilty ka Bill ${billNoOf(bill)} ban gaya hai`, cls: 'bg-yellow-100 text-yellow-800', dot: 'bg-yellow-500' }
-    }
-    if (isPaid) return { label: `Bill ${billNoOf(bill)} - Payment Clear ✅`, sub: `Is Bilty ka Bill ${billNoOf(bill)} tha, Payment Clear ho gaya hai`, cls: 'bg-green-100 text-green-700', dot: 'bg-green-500' }
+    if (isBillPaymentReceived(bill)) return { label: `Bill ${billNoOf(bill)} - Payment Received ✅`, sub: `Is Bilty ka Bill ${billNoOf(bill)} tha, Payment Received ho gaya hai`, cls: 'bg-green-100 text-green-700', dot: 'bg-green-500' }
     return { label: `Bill ${billNoOf(bill)} - Payment Pending`, sub: `Is Bilty ka Bill ${billNoOf(bill)} ban gaya hai, Payment baaki hai`, cls: 'bg-yellow-100 text-yellow-800', dot: 'bg-yellow-500' }
+  }
+  function renderBiltyBillDetails(entry) {
+    const bill = findBillForBilty(entry)
+    if (!bill) return null
+    const received = isBillPaymentReceived(bill)
+    return (
+      <section aria-label={`Bill details for ${entry.lr_no}`} className="mt-3 rounded-lg border border-slate-200 bg-slate-50 p-3">
+        <h3 className="text-xs font-bold uppercase tracking-wide text-slate-700">Bill Details</h3>
+        <dl className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1 text-xs">
+          <dt className="text-slate-500">Bill Date</dt><dd className="font-medium text-slate-800">{displayDate(bill.bill_date)}</dd>
+          <dt className="text-slate-500">Bill Number</dt><dd className="font-medium text-slate-800">{billNoOf(bill) || '—'}</dd>
+          <dt className="text-slate-500">Invoice No.</dt><dd className="font-medium text-slate-800">{entry.invoice_no || bill.invoice_no || '—'}</dd>
+          <dt className="text-slate-500">Bilty No.</dt><dd className="font-medium text-slate-800">{entry.lr_no || '—'}</dd>
+          <dt className="text-slate-500">PO NO.</dt><dd className="font-medium text-slate-800">{bill.po_no || '—'}</dd>
+          <dt className="text-slate-500">Bill Amount</dt><dd className="font-bold text-slate-900">{money(billGrandTotal(bill))}</dd>
+          <dt className="text-slate-500">Bill Status</dt>
+          <dd className={received ? 'font-bold text-green-700' : 'font-bold text-amber-700'}>
+            {received ? `✅ Payment Received${bill.payment_received_date ? ` · ${displayDate(bill.payment_received_date)}` : ''}` : bill.payment_status || 'Pending'}
+          </dd>
+        </dl>
+        {!received && canClearPending && (
+          <button
+            type="button"
+            disabled={String(receivingBillId) === String(bill.id)}
+            onClick={() => markBillPaymentReceived(bill)}
+            className="mt-3 rounded-md bg-emerald-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-800 disabled:opacity-50"
+          >
+            {String(receivingBillId) === String(bill.id) ? 'Saving…' : 'Bill Payment Received'}
+          </button>
+        )}
+      </section>
+    )
   }
   const pendingBillsBox = safeAllBills.filter((b) => billBalance(b) > 0)
   const clearedBillsBox = safeAllBills.filter((b) => billBalance(b) <= 0)
@@ -1131,6 +1098,7 @@ export default function TMSDashboard({ branch }) {
                       <div className="min-w-0">
                         <p className="font-semibold text-slate-900">{entry.lr_no || 'Bilty'} <span className="font-normal text-slate-500">· {entry.consignor_name || entry.consignee_name || 'Customer not specified'}</span></p>
                         <p className="text-xs text-slate-500">Cleared on: {entry.cleared_at || 'Today'}{entry.cleared_by ? ` · By: ${entry.cleared_by}` : ''}{entry.branch_code ? ` · ${entry.branch_code}` : ''}</p>
+                        {renderBiltyBillDetails(entry)}
                       </div>
                       <div className="flex items-center gap-3">
                         <strong className="text-sm text-green-700">{money(biltyAmountOf(entry))}</strong>
@@ -1160,6 +1128,7 @@ export default function TMSDashboard({ branch }) {
                     <p className="font-semibold text-slate-900">{entry.lr_no || 'Bilty'} <span className="font-normal text-slate-500">· {entry.consignor_name || entry.consignee_name || 'Customer not specified'}</span></p>
                     {(() => { const st = getBiltyBillingStatus(entry); return (<><span className={`mt-1 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-bold ${st.cls}`}><span className={`h-2 w-2 rounded-full ${st.dot}`} />{st.label}</span><p className="mt-1 text-[11px] text-slate-500">{st.sub}</p></>) })()}
                     <p className="text-xs text-slate-500">{entry.lr_date || 'Date unavailable'}{entry.branch_code ? ` · ${entry.branch_code}` : ''}</p>
+                    {renderBiltyBillDetails(entry)}
                   </div>
                   <div className="flex items-center gap-3">
                     <strong className="text-sm text-red-700">{money(biltyAmountOf(entry))}</strong>
@@ -1209,11 +1178,6 @@ export default function TMSDashboard({ branch }) {
                     <button type="button" onClick={() => navigate(openBillUrl(b))} className="inline-flex items-center gap-1 rounded-md border border-purple-200 px-2.5 py-1.5 text-xs font-semibold text-purple-800 hover:bg-purple-50">
                       ↗ Bill List me kholo
                     </button>
-                    {canClearPending && (
-                      <button type="button" onClick={() => { setLinkingBill(b); setLinkLrNo(b.lr_no || '') }} className="inline-flex items-center gap-1 rounded-md border border-blue-200 px-2.5 py-1.5 text-xs font-semibold text-blue-800 hover:bg-blue-50">
-                        🔗 Link Bilty
-                      </button>
-                    )}
                     {billBoxTab === 'pending' && canClearPending && (
                       <button type="button" onClick={() => setBillToClear(b)} className="inline-flex items-center gap-1 rounded-md border border-emerald-200 px-2.5 py-1.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-50">
                         <CheckCircle2 className="h-4 w-4" />Clear
@@ -1339,35 +1303,6 @@ export default function TMSDashboard({ branch }) {
           </section>
         </div>
       )}
-      {linkingBill && (
-        <div role="dialog" aria-modal="true" aria-labelledby="link-bilty-title" className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-900/50 p-4">
-          <section className="w-full max-w-md rounded-xl bg-white p-6 shadow-xl">
-            <div className="flex items-start justify-between gap-4">
-              <div>
-                <h2 id="link-bilty-title" className="text-lg font-bold text-slate-900">Bill ko Bilty se Link karo</h2>
-                <p className="mt-2 text-sm text-slate-600">
-                  Bill <b>{linkingBill.bill_no}</b> kis Bilty ka hai? Bilty Number likho. Jaise - BTC-12307
-                  <br />Party naam se nahi, SIRF Bilty Number se jodega, taaki 10 Bilty me confusion na ho.
-                </p>
-              </div>
-              <button type="button" disabled={linking} onClick={() => { setLinkingBill(null); setLinkLrNo('') }} className="rounded p-1 text-slate-500 hover:bg-slate-100 disabled:opacity-50">
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-            <label className="mt-4 block text-sm font-semibold text-slate-700">Bilty Number / LR No</label>
-            <input value={linkLrNo} onChange={(e) => setLinkLrNo(e.target.value)} placeholder="BTC-12307" className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm outline-none focus:border-blue-500" />
-            <p className="mt-2 text-xs text-slate-500">Dashboard me maujood Bilty Number hi likhna hai.</p>
-            <div className="mt-5 flex justify-end gap-2">
-              <button type="button" disabled={linking} onClick={() => { setLinkingBill(null); setLinkLrNo('') }} className="rounded-md border border-slate-300 px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50">
-                Cancel
-              </button>
-              <button type="button" disabled={linking || !linkLrNo.trim()} onClick={linkBillToBilty} className="rounded-md bg-blue-700 px-3 py-2 text-sm font-semibold text-white hover:bg-blue-800 disabled:opacity-50">
-                {linking ? 'Linking…' : 'Link kar do'}
-              </button>
-            </div>
-          </section>
-        </div>
-      )}
       {viewBill && (
         <div role="dialog" aria-modal="true" aria-labelledby="view-bill-title" className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-900/50 p-4">
           <section className="w-full max-w-lg rounded-xl bg-white p-6 shadow-xl">
@@ -1406,9 +1341,6 @@ export default function TMSDashboard({ branch }) {
               </button>
               <button type="button" onClick={() => { setViewBill(null); navigate(openBillUrl(viewBill)) }} className="rounded-md bg-purple-700 px-3 py-2 text-sm font-semibold text-white hover:bg-purple-800">
                 ↗ Bill List me kholo
-              </button>
-              <button type="button" onClick={() => { setLinkingBill(viewBill); setLinkLrNo(viewBill.lr_no || ''); setViewBill(null) }} className="rounded-md bg-blue-700 px-3 py-2 text-sm font-semibold text-white hover:bg-blue-800">
-                🔗 Link Bilty
               </button>
             </div>
           </section>

@@ -36,7 +36,7 @@ export default function MRCreate({ branchMode = false, branchCode }) {
   const fetchBills = async () => {
     try {
       const response = await api.get('/bills', { params: branchParams })
-      setBillList((response.data?.data || []).filter(bill => bill.payment_status !== 'Paid'))
+      setBillList((response.data?.data || []).filter(bill => !['paid', 'received', 'cleared'].includes(String(bill.payment_status || '').toLowerCase())))
     } catch (err) {
       console.error('Error fetching bills:', err)
     }
