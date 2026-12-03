@@ -79,8 +79,8 @@ function getBillExportValues(bill, index) {
   const balance = (bill.net_balance !== undefined && bill.net_balance !== null) || (bill.balance_due !== undefined && bill.balance_due !== null)
     ? parseAmount(bill.net_balance ?? bill.balance_due)
     : Math.max(total - advance, 0)
-  const paymentStatus = balance <= 0 || ['paid', 'fully paid'].includes(String(bill.payment_status || '').toLowerCase())
-    ? 'Paid'
+  const paymentStatus = balance <= 0 || ['paid', 'fully paid', 'received', 'cleared'].includes(String(bill.payment_status || '').toLowerCase())
+    ? (String(bill.payment_status || '').toLowerCase() === 'received' ? 'Payment Received' : 'Paid')
     : advance > 0 || ['partial', 'partially paid'].includes(String(bill.payment_status || '').toLowerCase())
       ? 'Partial'
       : 'Unpaid'
