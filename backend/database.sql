@@ -328,6 +328,7 @@ CREATE TABLE IF NOT EXISTS bill_book (
     consignor_name TEXT,
     consignee_name TEXT,
     vehicle_no TEXT,
+    po_no TEXT,
     grand_total NUMERIC(12,2) DEFAULT 0,
     advance_received NUMERIC(12,2) DEFAULT 0,
     balance_due NUMERIC(12,2) DEFAULT 0,
