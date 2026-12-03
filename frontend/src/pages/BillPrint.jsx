@@ -69,6 +69,7 @@ const BillPrint = ({ branchMode = false, branchCode: branchCodeProp }) => {
       fromAddr: bill.fromAddr || bill.from_name,
       toAddr: bill.toAddr || bill.to_name,
       vehNo: bill.vehNo || bill.vehicle_no,
+      poNo: bill.poNo || bill.po_no || '',
       subtotal: bill.subtotal ?? bill.trip_subtotal ?? 0,
       gstPer: bill.gstPer ?? bill.gst_percent ?? 0,
       gstAmt: bill.gstAmt ?? bill.gst_amount ?? 0,
@@ -322,9 +323,13 @@ const BillPrint = ({ branchMode = false, branchCode: branchCodeProp }) => {
                 <div style={{fontSize: '9px', fontWeight: '900', color: '#0d1b3e', textTransform: 'uppercase', borderBottom: '1px solid #ccc', marginBottom: '2px'}}>Date</div>
                 <div style={{fontSize: '13px', fontWeight: '900', color: '#000', textAlign: 'center'}}>{formatDate(bill.date)}</div>
               </div>
-              <div>
+              <div style={{marginBottom: '5px'}}>
                 <div style={{fontSize: '9px', fontWeight: '900', color: '#0d1b3e', textTransform: 'uppercase', borderBottom: '1px solid #ccc', marginBottom: '2px'}}>Vehicle No.</div>
                 <div style={{fontSize: '13px', fontWeight: '900', color: '#000', textAlign: 'center'}}>{bill.vehNo || 'N/A'}</div>
+              </div>
+              <div>
+                <div style={{fontSize: '9px', fontWeight: '900', color: '#0d1b3e', textTransform: 'uppercase', borderBottom: '1px solid #ccc', marginBottom: '2px'}}>PO. NO.</div>
+                <div style={{fontSize: '13px', fontWeight: '900', color: '#000', textAlign: 'center', whiteSpace: 'normal', wordBreak: 'break-word', overflowWrap: 'anywhere'}}>{bill.poNo || '-'}</div>
               </div>
             </div>
           </div>
