@@ -284,6 +284,15 @@ export default function BillList({ branchMode = false, branchCode }) {
     ? `/branch/${encodeURIComponent(branchCode)}/${path}`
     : `/${path}`
 
+  const normalizeBills = (raw) => {
+    if (Array.isArray(raw)) return raw
+    if (!raw || typeof raw !== 'object') return []
+    if (Array.isArray(raw.data)) return raw.data
+    if (Array.isArray(raw.bills)) return raw.bills
+    if (Array.isArray(raw.rows)) return raw.rows
+    return []
+  }
+
   const fetchAllBillsForExport = useCallback(async () => {
     const allBills = []
     let offset = 0
