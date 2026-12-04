@@ -116,10 +116,10 @@ export const freeLRNumber = (branchId, lrNo) => {
   localStorage.setItem(key, JSON.stringify(arr));
 };
 
-const Field = ({ label, name, value, onChange, onBlur, type = 'text', placeholder = '', readOnly = false, disabled = false }) => (
+const Field = ({ label, name, value, onChange, onBlur, onFocus, type = 'text', inputMode, placeholder = '', readOnly = false, disabled = false }) => (
   <label className="flex flex-col gap-1 text-sm font-bold">
     <span>{label}</span>
-    <input type={type} name={name} value={value ?? ''} onChange={onChange} onBlur={onBlur} placeholder={placeholder} readOnly={readOnly} disabled={disabled}
+    <input type={type} name={name} value={value ?? ''} onChange={onChange} onBlur={onBlur} onFocus={onFocus} inputMode={inputMode} placeholder={placeholder} readOnly={readOnly} disabled={disabled}
       className={`border border-gray-300 p-2 rounded font-normal w-full ${readOnly || disabled ? 'bg-gray-100 cursor-not-allowed' : 'bg-white'}`} />
   </label>
 );
@@ -139,6 +139,30 @@ const AddressField = ({ label, name, value, onChange, placeholder = '' }) => {
         className="border border-gray-300 p-2 rounded font-normal bg-white resize-none overflow-hidden min-h-[56px] w-full" />
     </label>
   );
+};
+
+const billedPartyFieldForBasis = (basis) => {
+  const normalized = String(basis || '').trim().toUpperCase().replace(/[\s_-]+/g, '_');
+  if (normalized === 'TO_PAY' || normalized === '1') return 'consignee_name';
+  if (['TO_BE_BILLED', 'TO_BB', 'TBB', 'TO_BE_BILL', '2', 'PAID', '3'].includes(normalized)) return 'consignor_name';
+  return '';
+};
+
+const formatIndianAmount = (value) => {
+  const raw = String(value ?? '').replace(/,/g, '').replace(/\/-$/, '');
+  const match = raw.match(/^(\d*)(?:\.(\d*))?$/);
+  if (!match || !match[1]) return '';
+  const integer = match[1].replace(/^0+(?=\d)/, '');
+  const grouped = integer.length > 3
+    ? `${integer.slice(0, -3).replace(/\B(?=(\d{2})+(?!\d))/g, ',')},${integer.slice(-3)}`
+    : integer;
+  return `${grouped}${match[2] !== undefined ? `.${match[2]}` : ''}/-`;
+};
+
+const normalizeInvoiceValue = (value) => {
+  const raw = String(value ?? '').replace(/,/g, '').replace(/\/-$/, '').replace(/[^\d.]/g, '');
+  const decimalIndex = raw.indexOf('.');
+  return decimalIndex < 0 ? raw : `${raw.slice(0, decimalIndex + 1)}${raw.slice(decimalIndex + 1).replace(/\./g, '')}`;
 };
 
 const emptyForm = {
@@ -183,6 +207,7 @@ const BiltyEntry = () => {
   const [showConsigneeList, setShowConsigneeList] = useState(false);
   const [loadingEdit, setLoadingEdit] = useState(isEdit);
   const [serverUsed, setServerUsed] = useState([]);
+  const [invoiceFocused, setInvoiceFocused] = useState(false);
 
   const branchName = (getBranchById(form.branch_id) || {}).name || urlBranch.name;
 
@@ -255,7 +280,13 @@ const BiltyEntry = () => {
     setForm(p => {
       const next = { ...p, [name]: type === 'checkbox' ? checked : v };
       if (name === 'declared_value') next.invoice_value = v;
-      if (name === 'invoice_value') next.declared_value = v;
+      if (name === 'invoice_value') {
+        v = normalizeInvoiceValue(v);
+        next.invoice_value = v;
+        next.declared_value = v;
+      }
+      const billedPartyField = billedPartyFieldForBasis(next.basis_of_booking);
+      if (name === billedPartyField) next.billed_at = next[name];
       if (name === 'from_name') next.from_code = routeCodeForCity(v, getRouteCityCodes());
       if (name === 'to_name') next.to_code = routeCodeForCity(v, getRouteCityCodes());
       if (name === 'from_code' || name === 'to_code') {
@@ -264,6 +295,8 @@ const BiltyEntry = () => {
       }
       if (name === 'basis_of_booking') {
         const basis = String(v).trim().toUpperCase();
+        const billedPartyField = billedPartyFieldForBasis(basis);
+        next.billed_at = billedPartyField ? next[billedPartyField] : '';
         if (basis === 'TO_PAY' || basis === 'TO PAY') next.gst_through = 'CONSIGNEE';
         else if (basis === 'TO_BE_BILLED' || basis === 'TO BE BILLED' || basis === 'TO BB' || basis === 'TBB') next.gst_through = 'CONSIGNOR';
         else if (basis === 'PAID' || basis === 'BTC') next.gst_through = 'BTC';
@@ -281,8 +314,14 @@ const BiltyEntry = () => {
   };
 
   const pickParty = (party, type) => {
-    if (type === 'consignor') setForm(p => ({ ...p, consignor_name: party.name, consignor_address: party.address, consignor_gst: party.gst, consignor_code: party.code }));
-    else setForm(p => ({ ...p, consignee_name: party.name, consignee_address: party.address, consignee_gst: party.gst, consignee_code: party.code }));
+    setForm(p => {
+      const nameField = type === 'consignor' ? 'consignor_name' : 'consignee_name';
+      const next = type === 'consignor'
+        ? { ...p, consignor_name: party.name, consignor_address: party.address, consignor_gst: party.gst, consignor_code: party.code }
+        : { ...p, consignee_name: party.name, consignee_address: party.address, consignee_gst: party.gst, consignee_code: party.code };
+      if (billedPartyFieldForBasis(p.basis_of_booking) === nameField) next.billed_at = party.name;
+      return next;
+    });
     setShowConsignorList(false); setShowConsigneeList(false);
   };
 
@@ -488,7 +527,7 @@ const BiltyEntry = () => {
           <h2 className="font-bold text-lg mb-3">Booking & Payment Details</h2>
           <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
             <SelectField label="Basis of Booking" name="basis_of_booking" value={form.basis_of_booking} onChange={handleChange}><option value="TO_PAY">(1) To Pay</option><option value="TO_BE_BILLED">(2) To Be Billed</option><option value="PAID">(3) Paid</option></SelectField>
-            <Field label="Invoice Value (Rs.)" name="invoice_value" value={form.invoice_value || form.declared_value} onChange={handleChange} type="number" />
+            <Field label="Invoice Value (Rs.)" name="invoice_value" value={invoiceFocused ? (form.invoice_value || form.declared_value) : formatIndianAmount(form.invoice_value || form.declared_value)} onChange={handleChange} onFocus={() => setInvoiceFocused(true)} onBlur={() => setInvoiceFocused(false)} type="text" inputMode="decimal" />
             <Field label="Billed At With M/s" name="billed_at" value={form.billed_at} onChange={handleChange} />
             <SelectField label="GST Through" name="gst_through" value={form.gst_through} onChange={handleChange}><option>CONSIGNOR</option><option>CONSIGNEE</option><option>BTC</option></SelectField>
           </div>

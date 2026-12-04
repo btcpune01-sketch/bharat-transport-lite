@@ -34,10 +34,22 @@ const normalizePrintBasis = (d) => {
   return raw || '';
 };
 
+const formatIndianAmount = (val) => {
+  if (val === null || val === undefined || String(val).trim() === '') return '';
+  const num = Number(String(val).replace(/,/g, '').replace(/\/-$/, ''));
+  if (!Number.isFinite(num)) return '';
+  const amount = Number.isInteger(num) ? String(num) : num.toFixed(2).replace(/\.00$/, '');
+  const [integer, fraction] = amount.split('.');
+  const grouped = integer.length > 3
+    ? `${integer.slice(0, -3).replace(/\B(?=(\d{2})+(?!\d))/g, ',')},${integer.slice(-3)}`
+    : integer;
+  return `${grouped}${fraction ? `.${fraction}` : ''}/-`;
+};
+
 const formatRs = (val) => {
   const num = parseFloat(val);
   if (!val || Number.isNaN(num) || num === 0) return '';
-  return Number.isInteger(num) ? String(num) : num.toFixed(2).replace(/\.00$/, '');
+  return formatIndianAmount(Number.isInteger(num) ? String(num) : num.toFixed(2).replace(/\.00$/, ''));
 };
 
 const numberToIndianWords = (num) => {
@@ -248,9 +260,9 @@ const BiltyPrint = () => {
     try {
       const totalAmt = computeTotal(data);
       const mrText = includeMR
-        ? `\nMR Party: ${mrData.party_name}\nMR Amount: Rs.${mrData.amount} (${mrData.payment_mode})`
+        ? `\nMR Party: ${mrData.party_name}\nMR Amount: Rs.${formatIndianAmount(mrData.amount)} (${mrData.payment_mode})`
         : '';
-      const caption = `*BHARAT TRANSPORT COMPANY - Bilty*\n\nLR No: ${data.lr_no}\nDate: ${formatDate(data.lr_date)}\nConsignor: ${data.consignor_name}\nConsignee: ${data.consignee_name}\nRoute: ${data.from_name} -> ${data.to_name}\nTotal Freight: Rs.${data.grand_total || totalAmt}${mrText}\n\nThank you for choosing us!`;
+      const caption = `*BHARAT TRANSPORT COMPANY - Bilty*\n\nLR No: ${data.lr_no}\nDate: ${formatDate(data.lr_date)}\nConsignor: ${data.consignor_name}\nConsignee: ${data.consignee_name}\nRoute: ${data.from_name} -> ${data.to_name}\nTotal Freight: Rs.${formatIndianAmount(data.grand_total || totalAmt)}${mrText}\n\nThank you for choosing us!`;
 
       const pdf = new jsPDF('p', 'mm', 'a4');
       const copiesList = [];
@@ -297,14 +309,14 @@ const BiltyPrint = () => {
         pdf.text(`Act Wt: ${data.actual_weight || 0}   Chg Wt: ${data.charged_weight || 0}   E-Way: ${data.eway_bill_no || '-'}`, left, y); y += 6;
         pdf.text(`Description: ${data.description || data.material_desc || '-'}`, left, y); y += 6;
         pdf.text(`Size LxWxH: ${data.length || '-'} x ${data.width || '-'} x ${data.height || '-'}   CFT: ${data.total_cft || '-'}`, left, y); y += 6;
-        pdf.text(`Declared Value: Rs.${data.declared_value || '-'}   Basis: ${normalizePrintBasis(data) === 'TO_BE_BILLED' ? 'TO BB' : normalizePrintBasis(data) === 'TO_PAY' ? 'TO PAY' : normalizePrintBasis(data) === 'PAID' ? 'PAID' : '-'}`, left, y); y += 10;
+        pdf.text(`Declared Value: Rs.${formatIndianAmount(data.declared_value || data.invoice_value) || '-'}   Basis: ${normalizePrintBasis(data) === 'TO_BE_BILLED' ? 'TO BB' : normalizePrintBasis(data) === 'TO_PAY' ? 'TO PAY' : normalizePrintBasis(data) === 'PAID' ? 'PAID' : '-'}`, left, y); y += 10;
         pdf.setFont('helvetica', 'bold'); pdf.setFontSize(11); pdf.text('FREIGHT DETAILS', left, y); y += 7;
         pdf.setFontSize(10); pdf.setFont('helvetica', 'normal');
-        const f = (l, v) => { pdf.text(l, left, y); pdf.text(`Rs.${v || 0}`, 80, y); y += 6; };
+        const f = (l, v) => { pdf.text(l, left, y); pdf.text(`Rs.${formatIndianAmount(v) || '0/-'}`, 80, y); y += 6; };
         f('Freight:', data.freight); f('A.O.C:', data.aoc_percent); f('Handling:', data.material_mgmt_ch || data.material_charges);
         f('Collect:', data.collection_charges); f('Door Del:', data.door_dly_charges); f('Other:', data.misc_charges);
         y += 2; pdf.setFont('helvetica', 'bold'); pdf.setFontSize(12);
-        pdf.text(`TOTAL: Rs.${totalAmt}/-`, left, y); y += 12;
+        pdf.text(`TOTAL: Rs.${formatIndianAmount(totalAmt)}`, left, y); y += 12;
         pdf.setFontSize(9); pdf.setFont('helvetica', 'normal');
         pdf.text("Rajgarh (Churu) Jurisdiction. Owner's risk. No claim after delivery.", left, y); y += 10;
         pdf.text('For BHARAT TRANSPORT COMPANY', 140, y); y += 10;
@@ -312,7 +324,7 @@ const BiltyPrint = () => {
         if (includeMR) {
           y += 10;
           pdf.setFont('helvetica', 'bold');
-          pdf.text(`MR - Party: ${mrData.party_name}  Amt: Rs.${mrData.amount}  Mode: ${mrData.payment_mode}  Remarks: ${mrData.remarks}`, left, y);
+          pdf.text(`MR - Party: ${mrData.party_name}  Amt: Rs.${formatIndianAmount(mrData.amount)}  Mode: ${mrData.payment_mode}  Remarks: ${mrData.remarks}`, left, y);
         }
       };
 
@@ -459,7 +471,7 @@ const BiltyPrint = () => {
               <div className="btc-ins-row"><span>Company</span><span className="btc-val">{data.insurance_company || ''}</span></div>
               <div className="btc-ins-row"><span>Policy No.</span><span className="btc-val">{data.policy_no || ''}</span></div>
               <div className="btc-ins-row"><span>Date</span><span className="btc-val">{data.insurance_date ? formatDate(data.insurance_date) : ''}</span></div>
-              <div className="btc-ins-row"><span>Amount</span><span className="btc-val">{data.insurance_amount || ''}</span></div>
+              <div className="btc-ins-row"><span>Amount</span><span className="btc-val">{formatRs(data.insurance_amount)}</span></div>
             </div>
           </div>
           <div className="btc-col-right btc-cn-right-box">
@@ -567,7 +579,7 @@ const BiltyPrint = () => {
                 <div className="btc-paid-rows">
                   <div className="btc-paid-row"><span>M.R.No. :</span><span className="btc-val">{data.rv_no || (includeMR ? 'MR' : '')}</span></div>
                   <div className="btc-paid-row"><span>Date :</span><span className="btc-val">{data.rv_dt || ''}</span></div>
-                  <div className="btc-paid-row"><span>Amount :</span><span className="btc-val">{includeMR && mrData.amount ? `Rs.${mrData.amount}` : (data.rv_am || '')}</span></div>
+                  <div className="btc-paid-row"><span>Amount :</span><span className="btc-val">{includeMR && mrData.amount ? `Rs.${formatIndianAmount(mrData.amount)}` : formatRs(data.rv_am)}</span></div>
                   {includeMR && (
                     <div className="btc-mr-inline">
                       {mrData.party_name && <div>Party: {mrData.party_name}</div>}
@@ -606,7 +618,7 @@ const BiltyPrint = () => {
               <span className="btc-tbb-tag">{basis === 'TO_PAY' ? 'TO PAY' : basis === 'PAID' ? 'PAID' : 'TBB'}</span>
             </div>
             <div className="btc-declared-box">
-              <div className="btc-tiny-row"><span>Declared value of goods: Rs.</span><span className="btc-val">{data.declared_value || ''}</span></div>
+              <div className="btc-tiny-row"><span>Declared value of goods: Rs.</span><span className="btc-val">{formatIndianAmount(data.declared_value || data.invoice_value)}</span></div>
               <div>Basis of Booking: <span className={`btc-basis-opt ${basis === 'TO_PAY' ? 'active' : ''}`}>(1) To Pay</span> <span className={`btc-basis-opt ${basis === 'PAID' ? 'active' : ''}`}>(3) Paid</span> <span className={`btc-basis-opt ${basis === 'TO_BE_BILLED' ? 'active' : ''}`}>(2) To be</span></div>
               <div className="btc-tiny-row"><span>Billed at with M/s</span><span className="btc-val">{data.billed_at || data.basis_party || ''}</span></div>
             </div>
