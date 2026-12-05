@@ -284,6 +284,10 @@ export default function TMSDashboard({ branch }) {
   const [billToClear, setBillToClear] = useState(null)
   const [clearingBill, setClearingBill] = useState(false)
   const [receivingBillId, setReceivingBillId] = useState(null)
+  const [billToReceive, setBillToReceive] = useState(null)
+  const [paymentReceivedDate, setPaymentReceivedDate] = useState('')
+  const [paymentMode, setPaymentMode] = useState('')
+  const [billClearSearch, setBillClearSearch] = useState('')
   const [viewBill, setViewBill] = useState(null)
   const [branches, setBranches] = useState([])
   const [statsUnavailable, setStatsUnavailable] = useState(false)
@@ -687,20 +691,35 @@ export default function TMSDashboard({ branch }) {
     }
   }
 
-  async function markBillPaymentReceived(bill) {
-    if (!bill?.id || !window.confirm('Kya is Bill ka payment mil gaya hai?')) return
-    setReceivingBillId(bill.id)
+  function openBillPaymentDialog(bill, entry) {
+    setBillToReceive({
+      ...bill,
+      clearBiltyNo: entry?.lr_no || bill.lr_no || bill.bilty_no || '',
+      clearPartyName: bill.party_name || bill.customer_name || entry?.consignor_name || entry?.consignee_name || ''
+    })
+    setPaymentReceivedDate(todayKey())
+    setPaymentMode('')
+  }
+
+  async function confirmBillPaymentReceived() {
+    if (!billToReceive?.id || !paymentReceivedDate) return
+    setReceivingBillId(billToReceive.id)
     const params = {}
     if (isBranchDashboard) {
       params.branch = branchSlug
       if (activeBranch?.id) params.branch_id = activeBranch.id
     }
     try {
-      const response = await api.post(`/bills/${bill.id}/payment-received`, {}, { params })
+      const response = await api.post(`/bills/${billToReceive.id}/payment-received`, {
+        payment_received_date: paymentReceivedDate,
+        payment_mode: paymentMode || null
+      }, { params })
       const updatedBill = response.data
-      setAllBills((prev) => prev.map((item) => String(item.id) === String(bill.id) ? { ...item, ...updatedBill } : item))
-      setViewBill((prev) => prev && String(prev.id) === String(bill.id) ? { ...prev, ...updatedBill } : prev)
-      toast.success(`Bill ${bill.bill_no || ''}: Payment Received.`)
+      setAllBills((prev) => prev.map((item) => String(item.id) === String(billToReceive.id) ? { ...item, ...updatedBill } : item))
+      setViewBill((prev) => prev && String(prev.id) === String(billToReceive.id) ? { ...prev, ...updatedBill } : prev)
+      toast.success(`Bill ${billToReceive.bill_no || ''}: Bill Clear.`)
+      setBillToReceive(null)
+      setRefreshKey((key) => key + 1)
     } catch (error) {
       console.error('Unable to record received bill payment:', error)
       toast.error(error.response?.data?.error || 'Unable to record this bill payment.')
@@ -759,7 +778,8 @@ export default function TMSDashboard({ branch }) {
   const displayMonthRevenue = (monthRows.length > 0 ? monthPendingTotal : Number(getStat('month_revenue')))
   const displayPendingAmount = (safePendingRows.length > 0 ? pendingTotal : Number(getStat('pending_amount', 'pendingAmount')))
 
-  const isBillPaymentReceived = (b) => ['received', 'paid', 'cleared'].includes(String(b?.payment_status || b?.status || '').toLowerCase())
+  const isBillClear = (b) => b?.bill_clear_status === true || String(b?.bill_clear_status).toLowerCase() === 'true'
+  const isBillPaymentReceived = (b) => isBillClear(b) || ['received', 'paid', 'cleared', 'bill clear'].includes(String(b?.payment_status || b?.status || '').toLowerCase())
   const billBalance = (b) => isBillPaymentReceived(b) ? 0 : Number(b?.net_balance ?? b?.balance_due ?? b?.grand_total ?? 0)
   const billNoOf = (b) => b?.bill_no || b?.invoice_no || b?.bill_number || b?.billNo || ''
   const billGrandTotal = (b) => Number(b?.grand_total ?? b?.total_amount ?? b?.amount ?? 0)
@@ -775,6 +795,7 @@ export default function TMSDashboard({ branch }) {
   function getBiltyBillingStatus(entry) {
     const bill = findBillForBilty(entry)
     if (!bill) return { label: 'Billing pending', sub: 'Is Bilty ka Bill abhi nahi bana hai', cls: 'bg-red-100 text-red-700', dot: 'bg-red-500' }
+    if (isBillClear(bill)) return { label: `Bill ${billNoOf(bill)} - Bill Clear ✅`, sub: `Is Bilty ka Bill ${billNoOf(bill)} clear ho gaya hai`, cls: 'bg-green-100 text-green-700', dot: 'bg-green-500' }
     if (isBillPaymentReceived(bill)) return { label: `Bill ${billNoOf(bill)} - Payment Received ✅`, sub: `Is Bilty ka Bill ${billNoOf(bill)} tha, Payment Received ho gaya hai`, cls: 'bg-green-100 text-green-700', dot: 'bg-green-500' }
     return { label: `Bill ${billNoOf(bill)} - Payment Pending`, sub: `Is Bilty ka Bill ${billNoOf(bill)} ban gaya hai, Payment baaki hai`, cls: 'bg-yellow-100 text-yellow-800', dot: 'bg-yellow-500' }
   }
@@ -782,6 +803,7 @@ export default function TMSDashboard({ branch }) {
     const bill = findBillForBilty(entry)
     if (!bill) return null
     const received = isBillPaymentReceived(bill)
+    const billClear = isBillClear(bill)
     return (
       <section aria-label={`Bill details for ${entry.lr_no}`} className="mt-3 rounded-lg border border-slate-200 bg-slate-50 p-3">
         <h3 className="text-xs font-bold uppercase tracking-wide text-slate-700">Bill Details</h3>
@@ -794,17 +816,17 @@ export default function TMSDashboard({ branch }) {
           <dt className="text-slate-500">Bill Amount</dt><dd className="font-bold text-slate-900">{money(billGrandTotal(bill))}</dd>
           <dt className="text-slate-500">Bill Status</dt>
           <dd className={received ? 'font-bold text-green-700' : 'font-bold text-amber-700'}>
-            {received ? `✅ Payment Received${bill.payment_received_date ? ` · ${displayDate(bill.payment_received_date)}` : ''}` : bill.payment_status || 'Pending'}
+            {billClear ? `✅ Bill Clear${bill.payment_received_date ? ` · ${displayDate(bill.payment_received_date)}` : ''}` : received ? `✅ Payment Received${bill.payment_received_date ? ` · ${displayDate(bill.payment_received_date)}` : ''}` : bill.payment_status || 'Pending'}
           </dd>
         </dl>
-        {!received && canClearPending && (
+        {!billClear && canClearPending && (
           <button
             type="button"
             disabled={String(receivingBillId) === String(bill.id)}
-            onClick={() => markBillPaymentReceived(bill)}
+            onClick={() => openBillPaymentDialog(bill, entry)}
             className="mt-3 rounded-md bg-emerald-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-800 disabled:opacity-50"
           >
-            {String(receivingBillId) === String(bill.id) ? 'Saving…' : 'Bill Payment Received'}
+            {String(receivingBillId) === String(bill.id) ? 'Saving…' : 'Mark Bill Clear'}
           </button>
         )}
       </section>
@@ -812,6 +834,22 @@ export default function TMSDashboard({ branch }) {
   }
   const pendingBillsBox = safeAllBills.filter((b) => billBalance(b) > 0)
   const clearedBillsBox = safeAllBills.filter((b) => billBalance(b) <= 0)
+  const billClearByNumber = new Map()
+  safeAllBills.filter(isBillClear).forEach((bill) => {
+    const billNumber = String(billNoOf(bill)).trim()
+    if (billNumber && !billClearByNumber.has(billNumber.toUpperCase())) {
+      billClearByNumber.set(billNumber.toUpperCase(), bill)
+    }
+  })
+  const billClearBills = [...billClearByNumber.values()].sort((a, b) => {
+    const dateA = Date.parse(a.payment_received_date || '') || 0
+    const dateB = Date.parse(b.payment_received_date || '') || 0
+    return dateB - dateA
+  })
+  const visibleBillClearBills = billClearBills.filter((bill) =>
+    String(billNoOf(bill)).toLowerCase().includes(billClearSearch.trim().toLowerCase())
+  )
+  const billClearTotalAmount = billClearBills.reduce((sum, bill) => sum + billGrandTotal(bill), 0)
 
   function openBillUrl(b) {
     if (!b) return '#'
@@ -1154,9 +1192,51 @@ export default function TMSDashboard({ branch }) {
           <div className="mb-4 flex gap-2">
             <button type="button" onClick={() => setBillBoxTab('pending')} className={`rounded-full px-4 py-2 text-sm font-bold ${billBoxTab === 'pending' ? 'bg-yellow-500 text-white' : 'bg-slate-100 text-slate-700'}`}>Pending Bills ({pendingBillsBox.length})</button>
             <button type="button" onClick={() => setBillBoxTab('cleared')} className={`rounded-full px-4 py-2 text-sm font-bold ${billBoxTab === 'cleared' ? 'bg-green-600 text-white' : 'bg-slate-100 text-slate-700'}`}>Cleared Bills ({clearedBillsBox.length})</button>
+            <button type="button" onClick={() => setBillBoxTab('bill-clear')} className={`rounded-full px-4 py-2 text-sm font-bold ${billBoxTab === 'bill-clear' ? 'bg-emerald-700 text-white' : 'bg-slate-100 text-slate-700'}`}>Bill Clear ({billClearBills.length})</button>
           </div>
           <h2 className="mb-2 text-base font-bold text-slate-900">Bill</h2>
-          {(billBoxTab === 'pending' ? pendingBillsBox : clearedBillsBox).length === 0 ? (
+          {billBoxTab === 'bill-clear' ? (
+            <div>
+              <p className="mb-4 text-sm font-bold text-slate-800">
+                Total Bill Clear: {billClearBills.length} Bills | Total Amount: {money(billClearTotalAmount)}
+              </p>
+              <label className="mb-3 flex max-w-sm items-center gap-2 rounded-md border border-slate-300 px-3 py-2">
+                <Search className="h-4 w-4 text-slate-500" />
+                <span className="sr-only">Search by Bill Number</span>
+                <input
+                  type="search"
+                  value={billClearSearch}
+                  onChange={(event) => setBillClearSearch(event.target.value)}
+                  placeholder="Search by Bill Number"
+                  className="w-full text-sm outline-none"
+                />
+              </label>
+              {visibleBillClearBills.length === 0 ? (
+                <p className="py-4 text-sm text-slate-500">{billClearBills.length ? 'No Bill Clear entries match this Bill Number.' : 'No bills cleared yet.'}</p>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-sm">
+                    <thead className="bg-slate-50 text-xs uppercase text-slate-500">
+                      <tr>
+                        <th className="px-3 py-2">Bill Number</th>
+                        <th className="px-3 py-2">Payment Received Date</th>
+                        <th className="px-3 py-2 text-right">Bill Amount</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {visibleBillClearBills.map((bill) => (
+                        <tr key={String(billNoOf(bill)).toUpperCase()}>
+                          <td className="px-3 py-3 font-semibold text-slate-900">{billNoOf(bill)}</td>
+                          <td className="px-3 py-3">{displayDate(bill.payment_received_date)}</td>
+                          <td className="px-3 py-3 text-right font-bold">{money(billGrandTotal(bill))}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          ) : (billBoxTab === 'pending' ? pendingBillsBox : clearedBillsBox).length === 0 ? (
             <p className="text-sm text-slate-500">{billBoxTab === 'pending' ? 'No pending bills.' : 'No cleared bills.'}</p>
           ) : (
             <div className="divide-y divide-slate-100">
@@ -1303,6 +1383,43 @@ export default function TMSDashboard({ branch }) {
           </section>
         </div>
       )}
+      {billToReceive && (
+        <div role="dialog" aria-modal="true" aria-labelledby="receive-bill-title" className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-900/50 p-4">
+          <section className="w-full max-w-lg rounded-xl bg-white p-6 shadow-xl">
+            <h2 id="receive-bill-title" className="text-lg font-bold text-slate-900">Confirm Bill Clear</h2>
+            <dl className="mt-4 grid grid-cols-2 gap-3 text-sm">
+              <dt className="text-slate-500">Bill Number</dt>
+              <dd><input aria-label="Bill Number" readOnly value={billNoOf(billToReceive)} className="w-full rounded border border-slate-200 bg-slate-50 px-2 py-1 font-semibold" /></dd>
+              <dt className="text-slate-500">Bilty No.</dt>
+              <dd><input aria-label="Bilty No." readOnly value={billToReceive.clearBiltyNo || '—'} className="w-full rounded border border-slate-200 bg-slate-50 px-2 py-1" /></dd>
+              <dt className="text-slate-500">Party Name</dt>
+              <dd><input aria-label="Party Name" readOnly value={billToReceive.clearPartyName || '—'} className="w-full rounded border border-slate-200 bg-slate-50 px-2 py-1" /></dd>
+              <dt className="text-slate-500">Bill Amount</dt>
+              <dd><input aria-label="Bill Amount" readOnly value={money(billGrandTotal(billToReceive))} className="w-full rounded border border-slate-200 bg-slate-50 px-2 py-1 font-bold" /></dd>
+              <dt className="text-slate-500">Payment Received Date</dt>
+              <dd><input aria-label="Payment Received Date" required type="date" value={paymentReceivedDate} onChange={(event) => setPaymentReceivedDate(event.target.value)} className="w-full rounded border border-slate-300 px-2 py-1" /></dd>
+              <dt className="text-slate-500">Payment Mode (Optional)</dt>
+              <dd>
+                <select aria-label="Payment Mode (Optional)" value={paymentMode} onChange={(event) => setPaymentMode(event.target.value)} className="w-full rounded border border-slate-300 px-2 py-1">
+                  <option value="">Not specified</option>
+                  <option value="Cash">Cash</option>
+                  <option value="Bank">Bank</option>
+                  <option value="UPI">UPI</option>
+                  <option value="Cheque">Cheque</option>
+                </select>
+              </dd>
+            </dl>
+            <div className="mt-5 flex justify-end gap-2">
+              <button type="button" disabled={String(receivingBillId) === String(billToReceive.id)} onClick={() => setBillToReceive(null)} className="rounded-md border border-slate-300 px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50">
+                Cancel
+              </button>
+              <button type="button" disabled={!paymentReceivedDate || String(receivingBillId) === String(billToReceive.id)} onClick={confirmBillPaymentReceived} className="rounded-md bg-emerald-700 px-3 py-2 text-sm font-semibold text-white hover:bg-emerald-800 disabled:opacity-50">
+                {String(receivingBillId) === String(billToReceive.id) ? 'Saving…' : 'Confirm - Bill Clear'}
+              </button>
+            </div>
+          </section>
+        </div>
+      )}
       {viewBill && (
         <div role="dialog" aria-modal="true" aria-labelledby="view-bill-title" className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-900/50 p-4">
           <section className="w-full max-w-lg rounded-xl bg-white p-6 shadow-xl">
@@ -1322,7 +1439,7 @@ export default function TMSDashboard({ branch }) {
               <dt className="text-slate-500">Bill Date</dt><dd className="text-slate-900">{viewBill.bill_date || viewBill.date || viewBill.created_at || '—'}</dd>
               <dt className="text-slate-500">Amount</dt><dd className="font-bold text-slate-900">{money(viewBill.grand_total || viewBill.total_amount || viewBill.amount)}</dd>
               <dt className="text-slate-500">Balance / Pending</dt><dd className="font-bold text-red-700">{money(billBalance(viewBill))}</dd>
-              <dt className="text-slate-500">Status</dt><dd className="font-bold text-slate-900">{billBalance(viewBill) <= 0 ? 'Payment Clear ✅' : 'Payment Pending'}</dd>
+              <dt className="text-slate-500">Status</dt><dd className="font-bold text-slate-900">{isBillClear(viewBill) ? 'Bill Clear ✅' : billBalance(viewBill) <= 0 ? 'Payment Clear ✅' : 'Payment Pending'}</dd>
               <dt className="text-slate-500">Branch</dt><dd className="text-slate-900">{viewBill.branch_code || viewBill.branch_name || branchSlug || '—'}</dd>
             </dl>
             {Array.isArray(viewBill.items) && viewBill.items.length > 0 && (

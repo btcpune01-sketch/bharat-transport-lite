@@ -342,6 +342,7 @@ CREATE TABLE IF NOT EXISTS bill_book (
     amount_in_words VARCHAR(500),
     status VARCHAR(20) DEFAULT 'Active',
     payment_received_date DATE,
+    bill_clear_status BOOLEAN NOT NULL DEFAULT FALSE,
     remarks TEXT,
     created_by VARCHAR(50),
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
