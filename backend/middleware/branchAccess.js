@@ -1,5 +1,11 @@
 const BRANCH_RECORD_ROUTES = [
   {
+    pattern: /^\/api\/bill-clear-entries\/(\d+)$/,
+    table: 'bill_clear_entries',
+    column: 'id',
+    key: 1
+  },
+  {
     pattern: /^\/api\/consignments\/(\d+)$/,
     table: 'consignments',
     column: 'id',
@@ -91,6 +97,7 @@ const BRANCH_ROUTE_PATTERNS = [
   /^\/api\/commissions(?:\/.*)?$/,
   /^\/api\/bills(?:\/.*)?$/,
   /^\/api\/bill-list$/,
+  /^\/api\/bill-clear-entries(?:\/.*)?$/,
   /^\/api\/mr(?:\/.*)?$/,
   /^\/api\/gate-pass(?:\/.*)?$/,
   /^\/api\/gadi-challan(?:\/.*)?$/,
@@ -138,10 +145,6 @@ function createBranchAccessMiddleware(pool) {
       return res.status(403).json({ error: 'Branch access is not valid for this session.' })
     }
 
-    if (branchSlug && req.headers['x-branch-slug'] && req.headers['x-branch-slug'].toLowerCase() !== branchSlug) {
-      return res.status(403).json({ error: 'This session is not authorized for the requested branch.' })
-    }
-
     if (!BRANCH_ROUTE_PATTERNS.some((pattern) => pattern.test(req.path))) {
       return res.status(403).json({ error: 'This endpoint is not available to branch staff.' })
     }
@@ -168,8 +171,7 @@ function createBranchAccessMiddleware(pool) {
     }
     if (
       branchSlug &&
-      ((req.query?.branch && String(req.query.branch).toLowerCase() !== branchSlug) ||
-      (req.body?.branch && String(req.body.branch).toLowerCase() !== branchSlug) ||
+      ((req.body?.branch && String(req.body.branch).toLowerCase() !== branchSlug) ||
       (req.body?.branchSlug && String(req.body.branchSlug).toLowerCase() !== branchSlug))
     ) {
       return res.status(403).json({ error: 'You can only access data assigned to your branch.' })
