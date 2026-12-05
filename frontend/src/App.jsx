@@ -8,6 +8,7 @@ const Consignments = lazy(() => import('./pages/Consignments'))
 const BiltyEntry = lazy(() => import('./pages/BiltyEntry'))
 const BillEntry = lazy(() => import('./pages/BillEntry'))
 const BillList = lazy(() => import('./pages/BillList'))
+const BillClear = lazy(() => import('./pages/BillClear'))
 const BillPrint = lazy(() => import('./pages/BillPrint'))
 const Customers = lazy(() => import('./pages/Customers'))
 const PartyList = lazy(() => import('./pages/PartyList'))
@@ -62,6 +63,7 @@ const branchPages = {
   'bill-edit': BillEntry,
   'edit-bill': BillEntry,
   'bill-list': BillList,
+  'bill-clear': BillClear,
   'bill-print': BillPrint,
   'gadi-challan': GadiChallan,
   'gate-pass': GatePass,
@@ -341,6 +343,7 @@ function App() {
           <Route path="/consignments/:id/edit" element={<PrivateRoute><BiltyEntry /></PrivateRoute>} />
           <Route path="/consignment/:id/edit" element={<PrivateRoute><BiltyEntry /></PrivateRoute>} />
           <Route path="/bills" element={<PrivateRoute><BillList /></PrivateRoute>} />
+          <Route path="/bill-clear" element={<PrivateRoute><BillClear /></PrivateRoute>} />
           <Route path="/bills/:id/print" element={<PrivateRoute><BillPrint /></PrivateRoute>} />
           <Route path="/bill-entry" element={<PrivateRoute><BillEntry /></PrivateRoute>} />
           <Route path="/bill-edit/:id" element={<PrivateRoute><BillEntry /></PrivateRoute>} />

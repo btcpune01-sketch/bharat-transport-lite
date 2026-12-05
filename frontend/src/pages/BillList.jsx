@@ -80,7 +80,7 @@ function getBillExportValues(bill, index) {
     ? parseAmount(bill.net_balance ?? bill.balance_due)
     : Math.max(total - advance, 0)
   const paymentStatus = balance <= 0 || ['paid', 'fully paid', 'received', 'cleared'].includes(String(bill.payment_status || '').toLowerCase())
-    ? (String(bill.payment_status || '').toLowerCase() === 'received' ? 'Payment Received' : 'Paid')
+    ? 'Bill Clear'
     : advance > 0 || ['partial', 'partially paid'].includes(String(bill.payment_status || '').toLowerCase())
       ? 'Partial'
       : 'Unpaid'
@@ -233,7 +233,8 @@ function isBillForCurrentBranch(bill, branchCode) {
     bill.branch_slug, bill.branchSlug, bill.branch_code, bill.branchCode,
     bill.branch, bill.branch_name, bill.branchName, bill.branch_id, bill.branchId
   ].filter((x) => x !== undefined && x !== null && String(x).trim() !== '')
-  if (candidates.length === 0) return false
+  // PURANA DATA FIX: Branch khali hai = Purana Bill hai, DIKHAO - DELETE nahi hua
+  if (candidates.length === 0) return true
   return candidates.some((c) => wantList.includes(normalizeBranch(c)))
 }
 
@@ -275,6 +276,14 @@ export default function BillList({ branchMode = false, branchCode }) {
   const [exportMetadata, setExportMetadata] = useState(null)
   const [allBillsForExport, setAllBillsForExport] = useState([])
   const [exportLoadError, setExportLoadError] = useState('')
+  const [billToClear, setBillToClear] = useState(null)
+  const [clearingBill, setClearingBill] = useState(false)
+  const [clearForm, setClearForm] = useState({
+    payment_date: new Date().toISOString().slice(0, 10),
+    payment_mode: 'Cash',
+    amount_received: '',
+    remark: ''
+  })
   const requestSequence = useRef(0)
   const navigate = useNavigate()
   const canExportForCa = !branchMode
@@ -501,6 +510,39 @@ export default function BillList({ branchMode = false, branchCode }) {
     }
   }
 
+  const openBillClear = (bill) => {
+    const pending = Number(bill.net_balance ?? bill.balance_due ?? bill.grand_total ?? 0)
+    setClearForm({
+      payment_date: new Date().toISOString().slice(0, 10),
+      payment_mode: 'Cash',
+      amount_received: String(pending > 0 ? pending : bill.grand_total || ''),
+      remark: ''
+    })
+    setBillToClear(bill)
+  }
+
+  const confirmBillClear = async (event) => {
+    event.preventDefault()
+    if (!billToClear) return
+    setClearingBill(true)
+    try {
+      await api.post(`/bills/${billToClear.id}/clear`, clearForm, {
+        params: branchMode && branchCode ? { branch: branchCode } : undefined
+      })
+      setBills((current) => current.map((bill) => {
+        if (String(bill.id) !== String(billToClear.id)) return bill
+        const received = Number(clearForm.amount_received || 0)
+        const pending = Math.max(0, Number(bill.net_balance ?? bill.balance_due ?? bill.grand_total ?? 0) - received)
+        return { ...bill, advance_received: Number(bill.advance_received || 0) + received, balance_due: pending, net_balance: pending, payment_status: pending <= 0.005 ? 'Paid' : 'Partial', status: pending <= 0.005 ? 'Paid' : 'Partial' }
+      }))
+      setBillToClear(null)
+    } catch (err) {
+      window.alert(err.response?.data?.error || 'Unable to complete Bill Clear.')
+    } finally {
+      setClearingBill(false)
+    }
+  }
+
   return (
     <div className="min-h-screen w-full bg-[#eef2f7]">
       <header className="bg-red-700 text-white shadow-lg">
@@ -637,6 +679,9 @@ export default function BillList({ branchMode = false, branchCode }) {
                   <td className="px-4 py-3 text-center">
                     <button type="button" onClick={() => handleEdit(bill)} className="ml-2 bg-amber-600 text-white px-3 py-1.5 rounded-lg hover:bg-amber-700 text-sm font-medium inline-block">Edit</button>
                     <Link to={branchMode ? `/branch/${encodeURIComponent(branchCode)}/bill-print/${bill.id}` : `/bill-print/${bill.id}`} className="ml-2 bg-blue-600 text-white px-3 py-1.5 rounded-lg hover:bg-blue-700 text-sm font-medium inline-block">Print</Link>
+                    {Number(bill.net_balance ?? bill.balance_due ?? bill.grand_total ?? 0) > 0 && (
+                      <button type="button" onClick={() => openBillClear(bill)} className="ml-2 inline-block rounded-lg bg-emerald-700 px-3 py-1.5 text-sm font-medium text-white hover:bg-emerald-800">Clear</button>
+                    )}
                     {canDelete && <button type="button" onClick={() => deleteBill(bill)} className="ml-2 bg-red-600 text-white px-3 py-1.5 rounded-lg hover:bg-red-700 text-sm font-medium">Delete</button>}
                   </td>
                 </tr>
@@ -647,6 +692,34 @@ export default function BillList({ branchMode = false, branchCode }) {
         {!loading && !loadError && hasMore && (
           <div className="mt-4 text-center">
             <button type="button" onClick={() => loadBills(bills.length)} disabled={loadingMore} className="rounded-lg bg-red-700 px-5 py-2.5 text-sm font-semibold text-white hover:bg-red-800 disabled:cursor-not-allowed disabled:opacity-60">{loadingMore ? 'Loading…' : `Load More (${totalBills - bills.length} remaining)`}</button>
+          </div>
+        )}
+        {billToClear && (
+          <div role="dialog" aria-modal="true" aria-labelledby="bill-clear-title" className="fixed inset-0 z-[80] flex items-center justify-center bg-slate-900/50 p-4">
+            <form onSubmit={confirmBillClear} className="w-full max-w-lg rounded-xl bg-white p-6 shadow-xl">
+              <h2 id="bill-clear-title" className="text-lg font-bold text-slate-900">Bill Clear</h2>
+              <p className="mt-1 text-sm text-slate-500">Bill: {billToClear.bill_no || billToClear.id}</p>
+              <div className="mt-4 grid gap-3 sm:grid-cols-2">
+                <label className="text-sm font-semibold text-slate-700">Payment Date
+                  <input type="date" required value={clearForm.payment_date} onChange={(event) => setClearForm({ ...clearForm, payment_date: event.target.value })} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2" />
+                </label>
+                <label className="text-sm font-semibold text-slate-700">Payment Mode
+                  <select value={clearForm.payment_mode} onChange={(event) => setClearForm({ ...clearForm, payment_mode: event.target.value })} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2">
+                    <option>Cash</option><option>Bank</option><option>UPI</option><option>Cheque</option>
+                  </select>
+                </label>
+                <label className="text-sm font-semibold text-slate-700 sm:col-span-2">Amount Received
+                  <input type="number" min="0.01" step="0.01" required value={clearForm.amount_received} onChange={(event) => setClearForm({ ...clearForm, amount_received: event.target.value })} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2" />
+                </label>
+                <label className="text-sm font-semibold text-slate-700 sm:col-span-2">Remark (optional)
+                  <textarea value={clearForm.remark} onChange={(event) => setClearForm({ ...clearForm, remark: event.target.value })} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2" />
+                </label>
+              </div>
+              <div className="mt-5 flex justify-end gap-2">
+                <button type="button" disabled={clearingBill} onClick={() => setBillToClear(null)} className="rounded-md border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700">Cancel</button>
+                <button type="submit" disabled={clearingBill} className="rounded-md bg-emerald-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{clearingBill ? 'Saving…' : 'Confirm'}</button>
+              </div>
+            </form>
           </div>
         )}
       </main>

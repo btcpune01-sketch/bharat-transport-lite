@@ -258,6 +258,7 @@ async function runMigrations() {
   const tables = [
     `CREATE TABLE IF NOT EXISTS branches (id SERIAL PRIMARY KEY, branch_code TEXT UNIQUE NOT NULL, branch_name TEXT NOT NULL, address TEXT, city TEXT, state TEXT, pincode TEXT, phone TEXT, email TEXT, gst_no TEXT, pan_no TEXT, manager_name TEXT, manager_phone TEXT, branch_login_enabled BOOLEAN DEFAULT TRUE, login_credentials JSONB, is_active BOOLEAN DEFAULT TRUE, status TEXT DEFAULT 'active', created_at TIMESTAMP DEFAULT NOW())`,
     `CREATE TABLE IF NOT EXISTS users (id SERIAL PRIMARY KEY, username TEXT UNIQUE NOT NULL, password TEXT NOT NULL, email TEXT, full_name TEXT, role TEXT DEFAULT 'operator', branch_id INTEGER, is_active BOOLEAN DEFAULT TRUE, created_at TIMESTAMP DEFAULT NOW())`,
+    `CREATE TABLE IF NOT EXISTS bill_clear_entries (id SERIAL PRIMARY KEY, bill_id INTEGER NOT NULL REFERENCES bill_book(id) ON DELETE RESTRICT, bill_no TEXT NOT NULL, bilty_no TEXT, party_name TEXT, bill_date DATE, branch_id INTEGER REFERENCES branches(id) ON DELETE RESTRICT, branch_code TEXT, branch_name TEXT, total_bill_amount NUMERIC(14,2) NOT NULL DEFAULT 0, amount_received NUMERIC(14,2) NOT NULL CHECK (amount_received > 0), pending_balance NUMERIC(14,2) NOT NULL DEFAULT 0, payment_date DATE NOT NULL, payment_mode TEXT NOT NULL CHECK (payment_mode IN ('Cash', 'Bank', 'UPI', 'Cheque')), remark TEXT, received_by TEXT NOT NULL, created_by TEXT, created_at TIMESTAMP DEFAULT NOW(), updated_at TIMESTAMP DEFAULT NOW(), is_deleted BOOLEAN NOT NULL DEFAULT FALSE, deleted_at TIMESTAMP)`,
     `CREATE TABLE IF NOT EXISTS parties (id SERIAL PRIMARY KEY, party_code TEXT UNIQUE NOT NULL, party_name TEXT NOT NULL, party_type TEXT DEFAULT 'Consignor', address TEXT, city TEXT, state TEXT, pincode TEXT, gst_no TEXT, pan_no TEXT, email TEXT, phone TEXT, mobile TEXT, contact_person TEXT, credit_days INTEGER DEFAULT 0, opening_balance NUMERIC DEFAULT 0, is_active BOOLEAN DEFAULT TRUE, created_at TIMESTAMP DEFAULT NOW())`,
     `CREATE TABLE IF NOT EXISTS customers (id SERIAL PRIMARY KEY, customer_name TEXT NOT NULL, customer_code TEXT UNIQUE, address TEXT, gst_no TEXT, email TEXT, phone TEXT, is_active BOOLEAN DEFAULT TRUE, created_at TIMESTAMP DEFAULT NOW())`,
     `CREATE TABLE IF NOT EXISTS drivers (id SERIAL PRIMARY KEY, driver_code TEXT UNIQUE NOT NULL, driver_name TEXT NOT NULL, father_name TEXT, aadhar_no TEXT, license_no TEXT, license_expiry DATE, phone TEXT, address TEXT, photo_url TEXT, joining_date DATE, status TEXT DEFAULT 'Active', created_at TIMESTAMP DEFAULT NOW())`,
@@ -3571,8 +3572,8 @@ app.post('/api/bills', authMiddleware, validateBill, checkBillValidation, async 
 
 app.post('/api/bills/:id/payment-received', authMiddleware, async (req, res) => {
   const role = String(req.user?.role || '').toLowerCase();
-  if (!['admin', 'manager', 'branch', 'branch_user'].includes(role)) {
-    return res.status(403).json({ error: 'You are not allowed to record bill payments.' });
+  if (!['admin', 'manager'].includes(role)) {
+    return res.status(403).json({ error: 'Only admins and managers can record bill payments.' });
   }
   try {
     const branchId = req.user.role === 'admin'
@@ -3617,6 +3618,7 @@ app.post('/api/bills/:id/clear', authMiddleware, async (req, res) => {
     return res.status(403).json({ error: 'You are not allowed to clear bills.' });
   }
 
+  const client = await pool.connect();
   try {
     const scope = await resolveDashboardBranch(req, res);
     if (!scope) return;
@@ -3626,36 +3628,275 @@ app.post('/api/bills/:id/clear', authMiddleware, async (req, res) => {
     if (!Number.isSafeInteger(id) || id < 1) {
       return res.status(400).json({ error: 'Invalid bill.' });
     }
+    const amount = Number(req.body?.amount_received);
+    const paymentDate = String(req.body?.payment_date || '').trim();
+    const paymentMode = String(req.body?.payment_mode || '').trim();
+    const remark = String(req.body?.remark || '').trim();
+    if (!Number.isFinite(amount) || amount <= 0) return res.status(400).json({ error: 'Amount Received must be greater than zero.' });
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(paymentDate)) return res.status(400).json({ error: 'Valid Payment Date is required.' });
+    if (!['Cash', 'Bank', 'UPI', 'Cheque'].includes(paymentMode)) return res.status(400).json({ error: 'Invalid Payment Mode.' });
 
-    const result = await pool.query(
-      `UPDATE bill_book
-       SET net_balance = 0,
-           balance_due = 0,
-           payment_status = 'Paid',
-           status = 'Paid',
-           payment_received_date = COALESCE(payment_received_date, CURRENT_DATE),
-           updated_at = NOW()
-       WHERE id = $1
-         AND COALESCE(is_deleted, FALSE) = FALSE
-         ${branch.sql ? `AND ${branch.sql}` : ''}
-       RETURNING *`,
-      [id, ...branch.params]
+    await client.query('BEGIN');
+    const billResult = await client.query(
+      `SELECT * FROM bill_book
+       WHERE id = $1 AND COALESCE(is_deleted, FALSE) = FALSE
+       ${scope.branchId ? 'AND branch_id = $2' : ''}
+       FOR UPDATE`,
+      scope.branchId ? [id, scope.branchId] : [id]
     );
-    if (result.rows.length === 0) {
+    if (billResult.rows.length === 0) {
+      await client.query('ROLLBACK');
       return res.status(404).json({ error: 'Bill not found.' });
     }
+    const bill = billResult.rows[0];
+    const total = Number(bill.grand_total || bill.total_amount || 0);
+    const currentPending = Number(bill.net_balance ?? bill.balance_due ?? total);
+    if (amount > currentPending + 0.005) {
+      await client.query('ROLLBACK');
+      return res.status(400).json({ error: `Amount Received cannot exceed Pending amount ₹${currentPending.toLocaleString('en-IN')}.` });
+    }
+    const nextPending = Math.max(0, currentPending - amount);
+    const nextAdvance = Number(bill.advance_received || 0) + amount;
+    const paid = nextPending <= 0.005;
 
-    await logAudit(
-      'CLEAR',
-      'bill_book',
-      id,
-      req.user?.username || 'user',
-      `Cleared bill ${result.rows[0].bill_no || id}; payment status set to Paid`
+    await client.query(
+      `UPDATE bill_book
+       SET advance_received = $1,
+           balance_due = $2,
+           net_balance = $2,
+           payment_status = $3,
+           status = $3,
+           payment_received_date = CASE WHEN $4 THEN $5::DATE ELSE payment_received_date END,
+           updated_at = NOW()
+       WHERE id = $6`,
+      [nextAdvance, nextPending, paid ? 'Paid' : 'Partial', paid, paymentDate, id]
     );
-    return res.json(result.rows[0]);
+
+    const branchResult = await client.query(
+      'SELECT branch_code, branch_name FROM branches WHERE id = $1',
+      [bill.branch_id]
+    );
+    const branchCode = bill.branch_code || branchResult.rows[0]?.branch_code || '';
+    const branchName = branchResult.rows[0]?.branch_name || branchCode;
+    const biltyNo = bill.lr_nos || '';
+    const entryResult = await client.query(
+      `INSERT INTO bill_clear_entries
+       (bill_id, bill_no, bilty_no, party_name, bill_date, branch_id, branch_code, branch_name,
+        total_bill_amount, amount_received, pending_balance, payment_date, payment_mode, remark, received_by, created_by)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$15)
+       RETURNING *`,
+      [id, bill.bill_no, biltyNo, bill.party_name, bill.bill_date, bill.branch_id, branchCode, branchName,
+       total, amount, nextPending, paymentDate, paymentMode, remark, req.user?.username || 'Branch']
+    );
+    await client.query('COMMIT');
+    await logAudit('CLEAR', 'bill_book', id, req.user?.username || 'user', `Bill Clear entry recorded for bill ${bill.bill_no || id}: ₹${amount}`);
+    return res.status(201).json({ success: true, bill: { ...bill, advance_received: nextAdvance, balance_due: nextPending, net_balance: nextPending, payment_status: paid ? 'Paid' : 'Partial' }, entry: entryResult.rows[0] });
   } catch (error) {
+    await client.query('ROLLBACK').catch(() => {});
     console.error('POST /api/bills/:id/clear error:', error.message);
     return res.status(500).json({ error: 'Unable to clear this bill.' });
+  } finally {
+    client.release();
+  }
+});
+
+app.get('/api/bill-clear-entries', authMiddleware, async (req, res) => {
+  try {
+    const role = String(req.user?.role || '').toLowerCase();
+    const isBranchUser = role === 'branch' || role === 'branch_user';
+    const params = [];
+    const conditions = ['COALESCE(e.is_deleted, FALSE) = FALSE'];
+
+    if (isBranchUser) {
+      params.push(safeUserBranchId(req));
+      conditions.push(`e.branch_id = $${params.length}`);
+    } else if (role === 'admin') {
+      const selectedBranch = String(req.query.branch || '').trim();
+      if (selectedBranch && !ALL_BRANCH_VALUES.has(selectedBranch.toLowerCase())) {
+        const branchResult = await pool.query(
+          `SELECT id FROM branches
+           WHERE LOWER(COALESCE(url_slug, '')) = LOWER($1)
+              OR LOWER(COALESCE(branch_code, '')) = LOWER($1)
+              OR id::TEXT = $1
+           LIMIT 1`,
+          [selectedBranch]
+        );
+        if (!branchResult.rows[0]) return res.status(404).json({ error: 'The selected branch was not found.' });
+        params.push(branchResult.rows[0].id);
+        conditions.push(`e.branch_id = $${params.length}`);
+      }
+    }
+
+    const search = String(req.query.search || '').trim();
+    if (search) {
+      params.push(`%${search}%`);
+      conditions.push(`(e.bill_no ILIKE $${params.length} OR e.party_name ILIKE $${params.length})`);
+    }
+    const mode = String(req.query.mode || '').trim();
+    if (['Cash', 'Bank', 'UPI', 'Cheque'].includes(mode)) {
+      params.push(mode);
+      conditions.push(`e.payment_mode = $${params.length}`);
+    }
+
+    const dateFilter = String(req.query.date_filter || req.query.dateFilter || '').trim();
+    const today = new Date().toISOString().slice(0, 10);
+    if (dateFilter === 'today') {
+      params.push(today);
+      conditions.push(`e.payment_date = $${params.length}::date`);
+    } else if (dateFilter === 'week') {
+      conditions.push(`e.payment_date >= CURRENT_DATE - INTERVAL '6 days' AND e.payment_date <= CURRENT_DATE`);
+    } else if (dateFilter === 'month') {
+      conditions.push(`e.payment_date >= DATE_TRUNC('month', CURRENT_DATE)::date AND e.payment_date <= CURRENT_DATE`);
+    } else if (dateFilter === 'custom') {
+      const start = String(req.query.start_date || '').trim();
+      const end = String(req.query.end_date || '').trim();
+      if (/^\d{4}-\d{2}-\d{2}$/.test(start) && /^\d{4}-\d{2}-\d{2}$/.test(end)) {
+        params.push(start, end);
+        conditions.push(`e.payment_date BETWEEN $${params.length - 1}::date AND $${params.length}::date`);
+      }
+    }
+
+    const where = `WHERE ${conditions.join(' AND ')}`;
+    const rowsResult = await pool.query(
+      `SELECT e.* FROM bill_clear_entries e ${where} ORDER BY e.payment_date DESC, e.id DESC`,
+      params
+    );
+    const todayResult = await pool.query(
+      `SELECT COALESCE(SUM(amount_received),0) AS total FROM bill_clear_entries e ${where} AND e.payment_date = $${params.length + 1}::date`,
+      [...params, today]
+    );
+    const monthResult = await pool.query(
+      `SELECT COALESCE(SUM(amount_received),0) AS total FROM bill_clear_entries e ${where} AND e.payment_date >= DATE_TRUNC('month', CURRENT_DATE)::date`,
+      params
+    );
+    const totalResult = await pool.query(
+      `SELECT COALESCE(SUM(amount_received),0) AS total FROM bill_clear_entries e ${where}`,
+      params
+    );
+
+    res.json({
+      data: rowsResult.rows,
+      today_total: Number(todayResult.rows[0]?.total || 0),
+      month_total: Number(monthResult.rows[0]?.total || 0),
+      total: Number(totalResult.rows[0]?.total || 0)
+    });
+  } catch (error) {
+    console.error('GET /api/bill-clear-entries error:', error.message);
+    res.status(500).json({ error: 'Unable to load Bill Clear entries.' });
+  }
+});
+
+app.put('/api/bill-clear-entries/:id', authMiddleware, async (req, res) => {
+  const role = String(req.user?.role || '').toLowerCase();
+  if (!['admin', 'manager', 'branch', 'branch_user'].includes(role)) {
+    return res.status(403).json({ error: 'You are not allowed to edit Bill Clear entries.' });
+  }
+  const id = Number(req.params.id);
+  if (!Number.isSafeInteger(id) || id < 1) return res.status(400).json({ error: 'Invalid entry.' });
+  const amount = Number(req.body?.amount_received);
+  const paymentDate = String(req.body?.payment_date || '').trim();
+  const paymentMode = String(req.body?.payment_mode || '').trim();
+  const remark = String(req.body?.remark ?? '').trim();
+  if (!Number.isFinite(amount) || amount <= 0) return res.status(400).json({ error: 'Amount Received must be greater than zero.' });
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(paymentDate)) return res.status(400).json({ error: 'Valid Payment Date is required.' });
+  if (!['Cash', 'Bank', 'UPI', 'Cheque'].includes(paymentMode)) return res.status(400).json({ error: 'Invalid Payment Mode.' });
+
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const entryResult = await client.query(
+      'SELECT * FROM bill_clear_entries WHERE id = $1 AND COALESCE(is_deleted, FALSE) = FALSE FOR UPDATE',
+      [id]
+    );
+    if (entryResult.rows.length === 0) {
+      await client.query('ROLLBACK');
+      return res.status(404).json({ error: 'Bill Clear entry not found.' });
+    }
+    const entry = entryResult.rows[0];
+    if (role === 'branch' || role === 'branch_user') {
+      if (Number(entry.branch_id) !== safeUserBranchId(req)) {
+        await client.query('ROLLBACK');
+        return res.status(403).json({ error: 'You can edit only your branch entries.' });
+      }
+    }
+    const billResult = await client.query('SELECT * FROM bill_book WHERE id = $1 AND COALESCE(is_deleted, FALSE) = FALSE FOR UPDATE', [entry.bill_id]);
+    if (billResult.rows.length === 0) {
+      await client.query('ROLLBACK');
+      return res.status(404).json({ error: 'Bill not found.' });
+    }
+    const bill = billResult.rows[0];
+    const oldAmount = Number(entry.amount_received || 0);
+    const currentPending = Number(bill.net_balance ?? bill.balance_due ?? bill.grand_total ?? 0);
+    const nextPending = Math.max(0, currentPending + oldAmount - amount);
+    const nextAdvance = Math.max(0, Number(bill.advance_received || 0) - oldAmount + amount);
+    const paid = nextPending <= 0.005;
+    await client.query(
+      `UPDATE bill_clear_entries
+       SET amount_received = $1, pending_balance = $2, payment_date = $3,
+           payment_mode = $4, remark = $5, updated_at = NOW()
+       WHERE id = $6
+       RETURNING *`,
+      [amount, nextPending, paymentDate, paymentMode, remark, id]
+    );
+    await client.query(
+      `UPDATE bill_book
+       SET advance_received = $1, balance_due = $2, net_balance = $2,
+           payment_status = $3, status = $3, updated_at = NOW()
+       WHERE id = $4`,
+      [nextAdvance, nextPending, paid ? 'Paid' : 'Partial', entry.bill_id]
+    );
+    await client.query('COMMIT');
+    res.json({ success: true });
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => {});
+    console.error('PUT /api/bill-clear-entries/:id error:', error.message);
+    res.status(500).json({ error: 'Unable to edit Bill Clear entry.' });
+  } finally {
+    client.release();
+  }
+});
+
+app.delete('/api/bill-clear-entries/:id', authMiddleware, async (req, res) => {
+  if (String(req.user?.role || '').toLowerCase() !== 'admin') {
+    return res.status(403).json({ error: 'Only admin can delete Bill Clear entries.' });
+  }
+  const id = Number(req.params.id);
+  if (!Number.isSafeInteger(id) || id < 1) return res.status(400).json({ error: 'Invalid entry.' });
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const entryResult = await client.query(
+      'SELECT * FROM bill_clear_entries WHERE id = $1 AND COALESCE(is_deleted, FALSE) = FALSE FOR UPDATE',
+      [id]
+    );
+    if (entryResult.rows.length === 0) {
+      await client.query('ROLLBACK');
+      return res.status(404).json({ error: 'Bill Clear entry not found.' });
+    }
+    const entry = entryResult.rows[0];
+    await client.query(
+      'UPDATE bill_clear_entries SET is_deleted = TRUE, deleted_at = NOW(), updated_at = NOW() WHERE id = $1',
+      [id]
+    );
+    await client.query(
+      `UPDATE bill_book
+       SET advance_received = GREATEST(0, COALESCE(advance_received,0) - $1),
+           balance_due = $2,
+           net_balance = $2,
+           payment_status = 'Partial',
+           status = 'Partial',
+           updated_at = NOW()
+       WHERE id = $3`,
+      [Number(entry.amount_received || 0), Number(entry.pending_balance || 0) + Number(entry.amount_received || 0), entry.bill_id]
+    );
+    await client.query('COMMIT');
+    res.json({ success: true });
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => {});
+    console.error('DELETE /api/bill-clear-entries/:id error:', error.message);
+    res.status(500).json({ error: 'Unable to delete Bill Clear entry.' });
+  } finally {
+    client.release();
   }
 });
 
@@ -4766,7 +5007,7 @@ app.get('/api/backup/export', authMiddleware, async (req, res) => {
     if (req.user.role !== 'admin') return res.status(403).json({ error: 'Only admin can backup data' });
     console.log('📦 Starting full database backup...');
     await ensureBranchPaymentsSchema();
-    const tables = ['branches', 'users', 'parties', 'customers', 'drivers', 'vehicles', 'freight_rates', 'materials', 'routes', 'consignments', 'bill_book', 'document_series', 'bill_items', 'money_receipts', 'party_ledger', 'expenses', 'claims', 'commissions', 'audit_logs', 'gate_passes', 'gadi_challans', 'trips', 'rate_contracts', 'manifests', 'manifest_items', 'pod_records', 'branch_payments', 'branch_ledger'];
+    const tables = ['branches', 'users', 'parties', 'customers', 'drivers', 'vehicles', 'freight_rates', 'materials', 'routes', 'consignments', 'bill_book', 'document_series', 'bill_items', 'bill_clear_entries', 'money_receipts', 'party_ledger', 'expenses', 'claims', 'commissions', 'audit_logs', 'gate_passes', 'gadi_challans', 'trips', 'rate_contracts', 'manifests', 'manifest_items', 'pod_records', 'branch_payments', 'branch_ledger'];
     const backupData = { backup_date: new Date().toISOString(), software_version: '6.0', taken_by: req.user.username, data: {} };
     for (const table of tables) {
       try {
@@ -4791,7 +5032,7 @@ app.post('/api/backup/import', authMiddleware, async (req, res) => {
     if (req.user.role !== 'admin') return res.status(403).json({ error: 'Only admin can restore data' });
     const backupData = req.body.data;
     await ensureBranchPaymentsSchema();
-    const backupTables = ['branches', 'users', 'parties', 'customers', 'drivers', 'vehicles', 'freight_rates', 'materials', 'routes', 'consignments', 'bill_book', 'document_series', 'bill_items', 'money_receipts', 'party_ledger', 'expenses', 'claims', 'commissions', 'audit_logs', 'gate_passes', 'gadi_challans', 'trips', 'rate_contracts', 'manifests', 'manifest_items', 'pod_records', 'branch_payments', 'branch_ledger'];
+    const backupTables = ['branches', 'users', 'parties', 'customers', 'drivers', 'vehicles', 'freight_rates', 'materials', 'routes', 'consignments', 'bill_book', 'document_series', 'bill_items', 'bill_clear_entries', 'money_receipts', 'party_ledger', 'expenses', 'claims', 'commissions', 'audit_logs', 'gate_passes', 'gadi_challans', 'trips', 'rate_contracts', 'manifests', 'manifest_items', 'pod_records', 'branch_payments', 'branch_ledger'];
     if (!backupData || !backupData.data || typeof backupData.data !== 'object' || Array.isArray(backupData.data)) {
       return res.status(400).json({ error: 'Invalid backup file format' });
     }

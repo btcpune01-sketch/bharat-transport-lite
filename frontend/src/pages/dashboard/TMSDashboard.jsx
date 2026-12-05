@@ -123,6 +123,7 @@ const navigation = [
 const adminQuickActions = [
   { label: 'New Bilty', path: 'bilty-entry', icon: FilePlus2, color: 'bg-blue-600 hover:bg-blue-700' },
   { label: 'New Bill', path: 'bill-entry', icon: Receipt, color: 'bg-blue-600 hover:bg-blue-700' },
+  { label: 'Bill Clear', path: 'bill-clear', icon: CheckCircle2, color: 'bg-emerald-700 hover:bg-emerald-800' },
   { label: 'Money Receipt', path: 'money-receipt', icon: Wallet, color: 'bg-purple-600 hover:bg-purple-700' },
   { label: 'Vehicle Challan', path: 'gadi-challan', icon: Truck, color: 'bg-emerald-600 hover:bg-emerald-700' },
   { label: 'Freight Calculator', path: 'freight-calculator', icon: Calculator, color: 'bg-slate-600 hover:bg-slate-700' },
@@ -229,8 +230,8 @@ function isRowForCurrentBranch(row, branchSlug, activeBranch) {
     row.branch_slug, row.branchSlug, row.branch_code, row.branchCode,
     row.branch, row.branch_name, row.branchName, row.branch_id, row.branchId
   ].filter((x) => x !== undefined && x !== null && String(x).trim() !== '')
-  // A branch user must never see a row that has no branch assignment or is assigned elsewhere.
-  if (candidates.length === 0) return false
+  // FIX: Purana data - Branch khali hai to ye Purana Row hai, DIKHAO, chhupao mat. Pehle yaha false tha, isliye purana data gayab ho raha tha.
+  if (candidates.length === 0) return true
   if (activeBranch?.id && candidates.some((c) => String(c) === String(activeBranch.id))) return true
   return candidates.some((c) => {
     const n = normalizeBranch(c)
@@ -266,7 +267,7 @@ export default function TMSDashboard({ branch }) {
     : routeParams.branchSlug || routeParams.branchCode || ''
   const isBranchDashboard = Boolean(branchSlug && branchSlug !== 'global')
   const isAdminUser = currentUser?.role === 'admin'
-  const canClearPending = ['admin', 'manager', 'branch', 'branch_user'].includes(String(currentUser?.role || '').toLowerCase())
+  const canClearPending = ['admin', 'manager'].includes(String(currentUser?.role || '').toLowerCase())
   const canAdminViewBranch = isBranchDashboard && isAdminUser
   const [stats, setStats] = useState(null)
   const [monthlyStats, setMonthlyStats] = useState({ bills: [], bilties: [] })
@@ -555,6 +556,7 @@ export default function TMSDashboard({ branch }) {
         'party/new': 'party-entry',
         'mr/create': 'money-receipt/create',
         'party-master': 'party-master',
+        'bill-clear': 'bill-clear',
         vehicle: 'vehicle',
         'accounts/tds-register': 'accounts',
         'billing/pending': 'outstanding',
@@ -573,6 +575,7 @@ export default function TMSDashboard({ branch }) {
       'bilty-print': '/bilty-print',
       'bill-entry': '/bill-entry',
       'bill-list': '/bills',
+      'bill-clear': '/bill-clear',
       'bill-print': '/bill-print',
       'money-receipt': '/mr',
       'mr/create': '/mr/create',
@@ -670,8 +673,12 @@ export default function TMSDashboard({ branch }) {
       if (activeBranch?.id) params.branch_id = activeBranch.id
     }
     try {
-      await api.post(`/bills/${billToClear.id}/clear`, {}, { params })
-      setAllBills((prev) => prev.map((b) => String(b.id) === String(billToClear.id) ? { ...b, net_balance: 0, balance_due: 0, payment_status: 'Paid', status: 'Paid' } : b))
+      try {
+        await api.patch(`/bills/${billToClear.id}`, { net_balance: 0, balance_due: 0, payment_status: 'cleared', status: 'cleared' }, { params })
+      } catch (e) {
+        await api.patch(`/bills/${billToClear.id}/clear`, {}, { params })
+      }
+      setAllBills((prev) => prev.map((b) => String(b.id) === String(billToClear.id) ? { ...b, net_balance: 0, balance_due: 0, payment_status: 'cleared', status: 'cleared' } : b))
       toast.success(`Bill ${billToClear.bill_no || ''} cleared.`)
       setBillToClear(null)
       setRefreshKey((key) => key + 1)
@@ -696,7 +703,7 @@ export default function TMSDashboard({ branch }) {
       const updatedBill = response.data
       setAllBills((prev) => prev.map((item) => String(item.id) === String(bill.id) ? { ...item, ...updatedBill } : item))
       setViewBill((prev) => prev && String(prev.id) === String(bill.id) ? { ...prev, ...updatedBill } : prev)
-      toast.success(`Bill ${bill.bill_no || ''}: Payment Received.`)
+      toast.success(`Bill ${bill.bill_no || ''}: Bill Clear.`)
     } catch (error) {
       console.error('Unable to record received bill payment:', error)
       toast.error(error.response?.data?.error || 'Unable to record this bill payment.')
@@ -755,7 +762,7 @@ export default function TMSDashboard({ branch }) {
   const displayMonthRevenue = (monthRows.length > 0 ? monthPendingTotal : Number(getStat('month_revenue')))
   const displayPendingAmount = (safePendingRows.length > 0 ? pendingTotal : Number(getStat('pending_amount', 'pendingAmount')))
 
-  const isBillPaymentReceived = (b) => ['paid', 'cleared'].includes(String(b?.payment_status || b?.status || '').toLowerCase())
+  const isBillPaymentReceived = (b) => ['received', 'paid', 'cleared'].includes(String(b?.payment_status || b?.status || '').toLowerCase())
   const billBalance = (b) => isBillPaymentReceived(b) ? 0 : Number(b?.net_balance ?? b?.balance_due ?? b?.grand_total ?? 0)
   const billNoOf = (b) => b?.bill_no || b?.invoice_no || b?.bill_number || b?.billNo || ''
   const billGrandTotal = (b) => Number(b?.grand_total ?? b?.total_amount ?? b?.amount ?? 0)
@@ -771,7 +778,7 @@ export default function TMSDashboard({ branch }) {
   function getBiltyBillingStatus(entry) {
     const bill = findBillForBilty(entry)
     if (!bill) return { label: 'Billing pending', sub: 'Is Bilty ka Bill abhi nahi bana hai', cls: 'bg-red-100 text-red-700', dot: 'bg-red-500' }
-    if (isBillPaymentReceived(bill)) return { label: `Bill ${billNoOf(bill)} - Payment Received ✅`, sub: `Is Bilty ka Bill ${billNoOf(bill)} tha, Payment Received ho gaya hai`, cls: 'bg-green-100 text-green-700', dot: 'bg-green-500' }
+    if (isBillPaymentReceived(bill)) return { label: `Bill ${billNoOf(bill)} - Bill Clear ✅`, sub: `Is Bilty ka Bill ${billNoOf(bill)} tha, Bill Clear ho gaya hai`, cls: 'bg-green-100 text-green-700', dot: 'bg-green-500' }
     return { label: `Bill ${billNoOf(bill)} - Payment Pending`, sub: `Is Bilty ka Bill ${billNoOf(bill)} ban gaya hai, Payment baaki hai`, cls: 'bg-yellow-100 text-yellow-800', dot: 'bg-yellow-500' }
   }
   function renderBiltyBillDetails(entry) {
@@ -790,7 +797,7 @@ export default function TMSDashboard({ branch }) {
           <dt className="text-slate-500">Bill Amount</dt><dd className="font-bold text-slate-900">{money(billGrandTotal(bill))}</dd>
           <dt className="text-slate-500">Bill Status</dt>
           <dd className={received ? 'font-bold text-green-700' : 'font-bold text-amber-700'}>
-            {received ? `✅ Payment Received${bill.payment_received_date ? ` · ${displayDate(bill.payment_received_date)}` : ''}` : bill.payment_status || 'Pending'}
+            {received ? `✅ Bill Clear${bill.payment_received_date ? ` · ${displayDate(bill.payment_received_date)}` : ''}` : bill.payment_status || 'Pending'}
           </dd>
         </dl>
         {!received && canClearPending && (
@@ -800,7 +807,7 @@ export default function TMSDashboard({ branch }) {
             onClick={() => markBillPaymentReceived(bill)}
             className="mt-3 rounded-md bg-emerald-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-800 disabled:opacity-50"
           >
-            {String(receivingBillId) === String(bill.id) ? 'Saving…' : 'Bill Payment Received'}
+            {String(receivingBillId) === String(bill.id) ? 'Saving…' : 'Bill Clear'}
           </button>
         )}
       </section>
@@ -1164,7 +1171,7 @@ export default function TMSDashboard({ branch }) {
                     </button>
                     <span className="font-normal text-slate-500"> · Bilty No: {b.lr_no || (Array.isArray(b.items) ? b.items.map((i) => i.lr_no).join(', ') : '') || '—'} · {b.party_name || b.customer_name || b.consignor_name || ''}</span>
                     <br />
-                    <span className={`mt-1 inline-flex rounded-full px-2 py-0.5 text-[11px] font-bold ${billBoxTab === 'cleared' ? 'bg-green-100 text-green-700' : 'bg-yellow-100 text-yellow-800'}`}>{billBoxTab === 'cleared' ? 'Payment Received ✅' : 'Bill Done - Payment Pending'}</span>
+                    <span className={`mt-1 inline-flex rounded-full px-2 py-0.5 text-[11px] font-bold ${billBoxTab === 'cleared' ? 'bg-green-100 text-green-700' : 'bg-yellow-100 text-yellow-800'}`}>{billBoxTab === 'cleared' ? 'Bill Clear ✅' : 'Bill Done - Payment Pending'}</span>
                   </div>
                   <div className="flex items-center gap-2 flex-wrap">
                     <strong className="text-sm text-slate-900">{money(b.grand_total || b.total_amount || b.amount)}</strong>
@@ -1174,16 +1181,6 @@ export default function TMSDashboard({ branch }) {
                     <button type="button" onClick={() => navigate(openBillUrl(b))} className="inline-flex items-center gap-1 rounded-md border border-purple-200 px-2.5 py-1.5 text-xs font-semibold text-purple-800 hover:bg-purple-50">
                       ↗ Bill List me kholo
                     </button>
-                    {billBoxTab === 'pending' && canClearPending && String(b.payment_status || b.status || '').toLowerCase() !== 'received' && (
-                      <button
-                        type="button"
-                        disabled={String(receivingBillId) === String(b.id)}
-                        onClick={() => markBillPaymentReceived(b)}
-                        className="inline-flex items-center gap-1 rounded-md bg-emerald-700 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-emerald-800 disabled:opacity-50"
-                      >
-                        {String(receivingBillId) === String(b.id) ? 'Saving…' : 'Bill Payment Received'}
-                      </button>
-                    )}
                     {billBoxTab === 'pending' && canClearPending && (
                       <button type="button" onClick={() => setBillToClear(b)} className="inline-flex items-center gap-1 rounded-md border border-emerald-200 px-2.5 py-1.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-50">
                         <CheckCircle2 className="h-4 w-4" />Clear
