@@ -233,8 +233,7 @@ function isBillForCurrentBranch(bill, branchCode) {
     bill.branch_slug, bill.branchSlug, bill.branch_code, bill.branchCode,
     bill.branch, bill.branch_name, bill.branchName, bill.branch_id, bill.branchId
   ].filter((x) => x !== undefined && x !== null && String(x).trim() !== '')
-  // PURANA DATA FIX: Branch khali hai = Purana Bill hai, DIKHAO - DELETE nahi hua
-  if (candidates.length === 0) return true
+  if (candidates.length === 0) return false
   return candidates.some((c) => wantList.includes(normalizeBranch(c)))
 }
 

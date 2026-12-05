@@ -3571,8 +3571,8 @@ app.post('/api/bills', authMiddleware, validateBill, checkBillValidation, async 
 
 app.post('/api/bills/:id/payment-received', authMiddleware, async (req, res) => {
   const role = String(req.user?.role || '').toLowerCase();
-  if (!['admin', 'manager'].includes(role)) {
-    return res.status(403).json({ error: 'Only admins and managers can record bill payments.' });
+  if (!['admin', 'manager', 'branch', 'branch_user'].includes(role)) {
+    return res.status(403).json({ error: 'You are not allowed to record bill payments.' });
   }
   try {
     const branchId = req.user.role === 'admin'
@@ -3608,6 +3608,54 @@ app.post('/api/bills/:id/payment-received', authMiddleware, async (req, res) => 
   } catch (error) {
     console.error('POST /api/bills/:id/payment-received error:', error.message);
     return res.status(500).json({ error: 'Unable to record the bill payment received.' });
+  }
+});
+
+app.post('/api/bills/:id/clear', authMiddleware, async (req, res) => {
+  const role = String(req.user?.role || '').toLowerCase();
+  if (!['admin', 'manager', 'branch', 'branch_user'].includes(role)) {
+    return res.status(403).json({ error: 'You are not allowed to clear bills.' });
+  }
+
+  try {
+    const scope = await resolveDashboardBranch(req, res);
+    if (!scope) return;
+    if (scope.forbidden) return res.status(403).json({ error: 'Your account is not assigned to a branch.' });
+    const branch = buildBranchCondition(scope, 2);
+    const id = Number(req.params.id);
+    if (!Number.isSafeInteger(id) || id < 1) {
+      return res.status(400).json({ error: 'Invalid bill.' });
+    }
+
+    const result = await pool.query(
+      `UPDATE bill_book
+       SET net_balance = 0,
+           balance_due = 0,
+           payment_status = 'Paid',
+           status = 'Paid',
+           payment_received_date = COALESCE(payment_received_date, CURRENT_DATE),
+           updated_at = NOW()
+       WHERE id = $1
+         AND COALESCE(is_deleted, FALSE) = FALSE
+         ${branch.sql ? `AND ${branch.sql}` : ''}
+       RETURNING *`,
+      [id, ...branch.params]
+    );
+    if (result.rows.length === 0) {
+      return res.status(404).json({ error: 'Bill not found.' });
+    }
+
+    await logAudit(
+      'CLEAR',
+      'bill_book',
+      id,
+      req.user?.username || 'user',
+      `Cleared bill ${result.rows[0].bill_no || id}; payment status set to Paid`
+    );
+    return res.json(result.rows[0]);
+  } catch (error) {
+    console.error('POST /api/bills/:id/clear error:', error.message);
+    return res.status(500).json({ error: 'Unable to clear this bill.' });
   }
 });
 

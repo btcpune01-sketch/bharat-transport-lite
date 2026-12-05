@@ -229,8 +229,8 @@ function isRowForCurrentBranch(row, branchSlug, activeBranch) {
     row.branch_slug, row.branchSlug, row.branch_code, row.branchCode,
     row.branch, row.branch_name, row.branchName, row.branch_id, row.branchId
   ].filter((x) => x !== undefined && x !== null && String(x).trim() !== '')
-  // FIX: Purana data - Branch khali hai to ye Purana Row hai, DIKHAO, chhupao mat. Pehle yaha false tha, isliye purana data gayab ho raha tha.
-  if (candidates.length === 0) return true
+  // A branch user must never see a row that has no branch assignment or is assigned elsewhere.
+  if (candidates.length === 0) return false
   if (activeBranch?.id && candidates.some((c) => String(c) === String(activeBranch.id))) return true
   return candidates.some((c) => {
     const n = normalizeBranch(c)
@@ -266,7 +266,7 @@ export default function TMSDashboard({ branch }) {
     : routeParams.branchSlug || routeParams.branchCode || ''
   const isBranchDashboard = Boolean(branchSlug && branchSlug !== 'global')
   const isAdminUser = currentUser?.role === 'admin'
-  const canClearPending = ['admin', 'manager'].includes(String(currentUser?.role || '').toLowerCase())
+  const canClearPending = ['admin', 'manager', 'branch', 'branch_user'].includes(String(currentUser?.role || '').toLowerCase())
   const canAdminViewBranch = isBranchDashboard && isAdminUser
   const [stats, setStats] = useState(null)
   const [monthlyStats, setMonthlyStats] = useState({ bills: [], bilties: [] })
@@ -670,12 +670,8 @@ export default function TMSDashboard({ branch }) {
       if (activeBranch?.id) params.branch_id = activeBranch.id
     }
     try {
-      try {
-        await api.patch(`/bills/${billToClear.id}`, { net_balance: 0, balance_due: 0, payment_status: 'cleared', status: 'cleared' }, { params })
-      } catch (e) {
-        await api.patch(`/bills/${billToClear.id}/clear`, {}, { params })
-      }
-      setAllBills((prev) => prev.map((b) => String(b.id) === String(billToClear.id) ? { ...b, net_balance: 0, balance_due: 0, payment_status: 'cleared', status: 'cleared' } : b))
+      await api.post(`/bills/${billToClear.id}/clear`, {}, { params })
+      setAllBills((prev) => prev.map((b) => String(b.id) === String(billToClear.id) ? { ...b, net_balance: 0, balance_due: 0, payment_status: 'Paid', status: 'Paid' } : b))
       toast.success(`Bill ${billToClear.bill_no || ''} cleared.`)
       setBillToClear(null)
       setRefreshKey((key) => key + 1)
@@ -759,7 +755,7 @@ export default function TMSDashboard({ branch }) {
   const displayMonthRevenue = (monthRows.length > 0 ? monthPendingTotal : Number(getStat('month_revenue')))
   const displayPendingAmount = (safePendingRows.length > 0 ? pendingTotal : Number(getStat('pending_amount', 'pendingAmount')))
 
-  const isBillPaymentReceived = (b) => ['received', 'paid', 'cleared'].includes(String(b?.payment_status || b?.status || '').toLowerCase())
+  const isBillPaymentReceived = (b) => ['paid', 'cleared'].includes(String(b?.payment_status || b?.status || '').toLowerCase())
   const billBalance = (b) => isBillPaymentReceived(b) ? 0 : Number(b?.net_balance ?? b?.balance_due ?? b?.grand_total ?? 0)
   const billNoOf = (b) => b?.bill_no || b?.invoice_no || b?.bill_number || b?.billNo || ''
   const billGrandTotal = (b) => Number(b?.grand_total ?? b?.total_amount ?? b?.amount ?? 0)
@@ -1178,6 +1174,16 @@ export default function TMSDashboard({ branch }) {
                     <button type="button" onClick={() => navigate(openBillUrl(b))} className="inline-flex items-center gap-1 rounded-md border border-purple-200 px-2.5 py-1.5 text-xs font-semibold text-purple-800 hover:bg-purple-50">
                       ↗ Bill List me kholo
                     </button>
+                    {billBoxTab === 'pending' && canClearPending && String(b.payment_status || b.status || '').toLowerCase() !== 'received' && (
+                      <button
+                        type="button"
+                        disabled={String(receivingBillId) === String(b.id)}
+                        onClick={() => markBillPaymentReceived(b)}
+                        className="inline-flex items-center gap-1 rounded-md bg-emerald-700 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-emerald-800 disabled:opacity-50"
+                      >
+                        {String(receivingBillId) === String(b.id) ? 'Saving…' : 'Bill Payment Received'}
+                      </button>
+                    )}
                     {billBoxTab === 'pending' && canClearPending && (
                       <button type="button" onClick={() => setBillToClear(b)} className="inline-flex items-center gap-1 rounded-md border border-emerald-200 px-2.5 py-1.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-50">
                         <CheckCircle2 className="h-4 w-4" />Clear
