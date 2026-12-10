@@ -11,6 +11,117 @@ const HEADERS = [
 const CA_PREVIEW_CACHE_TTL_MS = 15_000
 const caPreviewCache = new Map()
 
+function caManualStorageKey(month) {
+  return `btc-ca-manual-overrides:${month}`
+}
+
+function caExportStorageKey(month) {
+  return `btc-ca-exported-bills:${month}`
+}
+
+function readLocalObject(key) {
+  const raw = window.localStorage.getItem(key)
+  if (!raw) return {}
+  const value = JSON.parse(raw)
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    throw new Error('Browser mein saved CA details ka format sahi nahi hai.')
+  }
+  return value
+}
+
+function readLocalExportTokens(month) {
+  const raw = window.localStorage.getItem(caExportStorageKey(month))
+  if (!raw) return []
+  const value = JSON.parse(raw)
+  if (!Array.isArray(value) || value.some(item => typeof item !== 'string')) {
+    throw new Error('Browser mein saved CA export list ka format sahi nahi hai.')
+  }
+  return value
+}
+
+function wasExportedLocally(bill, exportedTokens) {
+  return exportedTokens.has(`ID:${bill.id}`)
+}
+
+function saveLocalExports(month, bills) {
+  const exportedTokens = new Set(readLocalExportTokens(month))
+  for (const bill of bills) exportedTokens.add(`ID:${bill.id}`)
+  window.localStorage.setItem(caExportStorageKey(month), JSON.stringify([...exportedTokens]))
+  return [...exportedTokens].filter(token => token.startsWith('ID:')).length
+}
+
+function normalizeBillNo(value) {
+  return String(value || '').trim().toUpperCase()
+}
+
+function isMissingValue(value) {
+  const normalized = String(value || '').trim()
+  return !normalized || normalized === '-' || normalized === '—'
+}
+
+function normalizeGstin(value) {
+  return String(value || '').trim().replace(/^GST\s*:\s*/i, '').replace(/\s/g, '').toUpperCase()
+}
+
+function getGstinError(value) {
+  const rawGstin = String(value || '').trim().replace(/^GST\s*:\s*/i, '')
+  if (!rawGstin) return 'GST No. khali hai.'
+  if (/\s/.test(rawGstin)) return 'GST No. ke andar extra space hai; spaces hataiye.'
+  const gstin = rawGstin.toUpperCase()
+  if (gstin.length !== 15) return `GST No. 15 character ka hona chahiye; abhi ${gstin.length} character hain.`
+  if (!/^(0[1-9]|[12][0-9]|3[0-8]|97)$/.test(gstin.slice(0, 2))) return 'GST No. ke pehle 2 digit valid state code nahi hain.'
+  if (!/^[A-Z]{5}[0-9]{4}[A-Z]$/.test(gstin.slice(2, 12))) return 'GST No. ke PAN wale 10 character ka format galat hai.'
+  if (!/^[1-9A-Z]$/.test(gstin[12])) return 'GST No. ka 13va character entity code galat hai.'
+  if (gstin[13] !== 'Z') return 'GST No. ka 14va character Z hona chahiye.'
+  if (!/^[0-9A-Z]$/.test(gstin[14])) return 'GST No. ka aakhri checksum character galat hai.'
+  const alphabet = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ'
+  let factor = 2
+  let sum = 0
+  for (let index = 13; index >= 0; index -= 1) {
+    const product = alphabet.indexOf(gstin[index]) * factor
+    sum += Math.floor(product / 36) + (product % 36)
+    factor = factor === 2 ? 1 : 2
+  }
+  const checksum = alphabet[(36 - (sum % 36)) % 36]
+  return gstin[14] === checksum
+    ? ''
+    : `GST checksum match nahi hai: aakhri character ${gstin[14]} hai; expected ${checksum} hai.`
+}
+
+function applyManualOverrides(bill, overrides) {
+  const saved = overrides[String(bill.id)] || {}
+  const partyGstSource = Object.hasOwn(saved, 'party_gst') ? saved.party_gst : bill.party_gst_source
+  const biltyNo = Object.hasOwn(saved, 'bilty_no') ? saved.bilty_no : bill.bilty_no
+  return {
+    ...bill,
+    party_gst_source: partyGstSource || '',
+    party_gst: normalizeGstin(partyGstSource),
+    party_gst_error: getGstinError(partyGstSource),
+    bilty_no: biltyNo || ''
+  }
+}
+
+function getDuplicateGroups(bills) {
+  const grouped = new Map()
+  for (const bill of bills) {
+    const normalized = normalizeBillNo(bill.bill_no)
+    if (!normalized) continue
+    const group = grouped.get(normalized) || []
+    group.push(bill)
+    grouped.set(normalized, group)
+  }
+  return [...grouped.entries()]
+    .filter(([, group]) => group.length > 1)
+    .map(([normalized, group]) => ({ normalized, bills: group }))
+}
+
+function sortBills(bills) {
+  return [...bills].sort((left, right) => (
+    String(left.bill_date || '').localeCompare(String(right.bill_date || ''))
+      || Number(left.id) - Number(right.id)
+  ))
+}
+
 async function fetchCaPreview(month, offset) {
   const key = `${month}:${offset}`
   const cached = caPreviewCache.get(key)
@@ -61,12 +172,10 @@ function buildWorkbook(bills, XLSX) {
       bill.bill_no || '',
       bill.branch || '',
       String(bill.party_name || '').trim().toUpperCase(),
-      bill.party_gst_error
-        ? 'GST GALAT HAI'
-        : String(bill.party_gst || '').trim().replace(/^GST\s*:\s*/i, '').replace(/\s/g, '').toUpperCase(),
+      bill.party_gst_source ?? bill.party_gst ?? '',
       bill.po_no || '',
-      bill.vehicle_no || 'VEHICLE NO NAHI HAI',
-      String(bill.bilty_no || '').trim() || 'BILTY NAHI HAI',
+      isMissingValue(bill.vehicle_no) ? 'VEHICLE NO NAHI HAI' : bill.vehicle_no,
+      isMissingValue(bill.bilty_no) ? 'BILTY NAHI HAI' : String(bill.bilty_no).trim(),
       bill.consignor_label || '',
       bill.consignee_label || '',
       Number(bill.taxable_amount) || 0,
@@ -111,13 +220,16 @@ function buildWorkbook(bills, XLSX) {
   for (let row = 2; row <= lastDataRow; row += 1) {
     worksheet[`B${row}`].z = 'dd-mm-yyyy'
     worksheet[`C${row}`].s = { font: { bold: true } }
+    if (bills[row - 2].bill_no === 'BILL NO NAHI HAI') {
+      worksheet[`C${row}`].s = { fill: { patternType: 'solid', fgColor: { rgb: 'FFF2CC' } }, font: { bold: true, color: { rgb: '9A6700' } } }
+    }
     if (bills[row - 2].party_gst_error) {
       worksheet[`F${row}`].s = { fill: { patternType: 'solid', fgColor: { rgb: 'FFF2CC' } }, font: { bold: true, color: { rgb: '9A6700' } } }
     }
-    if (!String(bills[row - 2].vehicle_no || '').trim() || bills[row - 2].vehicle_no === 'VEHICLE NO NAHI HAI') {
+    if (isMissingValue(bills[row - 2].vehicle_no) || bills[row - 2].vehicle_no === 'VEHICLE NO NAHI HAI') {
       worksheet[`H${row}`].s = { fill: { patternType: 'solid', fgColor: { rgb: 'FFF2CC' } }, font: { bold: true, color: { rgb: '9A6700' } } }
     }
-    if (!String(bills[row - 2].bilty_no || '').trim() || bills[row - 2].bilty_no === 'BILTY NAHI HAI') {
+    if (isMissingValue(bills[row - 2].bilty_no) || bills[row - 2].bilty_no === 'BILTY NAHI HAI') {
       worksheet[`I${row}`].s = { fill: { patternType: 'solid', fgColor: { rgb: 'FFF2CC' } }, font: { bold: true, color: { rgb: '9A6700' } } }
     }
     for (const column of ['L', 'M', 'N', 'O']) worksheet[`${column}${row}`].z = '#,##,##0.00'
@@ -178,19 +290,52 @@ export default function CaBills() {
   const [offset, setOffset] = useState(0)
   const [loading, setLoading] = useState(false)
   const [generating, setGenerating] = useState(false)
+  const [preparingExport, setPreparingExport] = useState(false)
   const [downloadingLatest, setDownloadingLatest] = useState(false)
   const [error, setError] = useState('')
   const [generationMessage, setGenerationMessage] = useState('')
-  const [generateChoiceOpen, setGenerateChoiceOpen] = useState(false)
+  const [generateConfirmationOpen, setGenerateConfirmationOpen] = useState(false)
+  const [exportBills, setExportBills] = useState([])
   const [editingManualField, setEditingManualField] = useState(null)
   const [savingManualField, setSavingManualField] = useState(false)
   const [slowGeneration, setSlowGeneration] = useState(false)
+  const [slowPreparation, setSlowPreparation] = useState(false)
 
   const loadPreview = useCallback(async (pageOffset = 0, append = false) => {
     setLoading(true)
     setError('')
     try {
-      const data = await fetchCaPreview(month, pageOffset)
+      const response = await fetchCaPreview(month, pageOffset)
+      const overrides = readLocalObject(caManualStorageKey(month))
+      const localExportTokens = new Set(readLocalExportTokens(month))
+      const bills = (response.bills || [])
+        .filter(bill => !wasExportedLocally(bill, localExportTokens))
+        .map(bill => applyManualOverrides(bill, overrides))
+      const issues = (response.issues || []).flatMap(issue => {
+        if (issue.message === 'Ye Bill pehle se add hai') return []
+        if (localExportTokens.has(normalizeBillNo(issue.bill_no)) || localExportTokens.has(`ID:${issue.bill_id}`)) return []
+        const saved = overrides[String(issue.bill_id)] || {}
+        if (issue.field === 'Bilty No. (LR No.)' && saved.bilty_no) return []
+        if (issue.field === 'Bill To Party GST No.' && saved.party_gst) {
+          const gstError = getGstinError(saved.party_gst)
+          return gstError ? [{ ...issue, current_value: saved.party_gst, message: gstError }] : []
+        }
+        return [issue]
+      })
+      const locallyExportedCount = Math.min(
+        [...localExportTokens].filter(token => token.startsWith('ID:')).length,
+        Number(response.total_bills || 0)
+      )
+      const totalBills = Math.max(0, Number(response.total_bills || 0) - locallyExportedCount)
+      const data = {
+        ...response,
+        bills,
+        issues,
+        total_bills: totalBills,
+        exported_count: Number(response.exported_count || 0) + locallyExportedCount,
+        has_more: response.has_more || pageOffset + bills.length < totalBills,
+        can_generate: totalBills > 0
+      }
       setPreview(current => {
         if (!append || !current) return data
         const existingIds = new Set(current.bills.map(bill => String(bill.id)))
@@ -198,7 +343,7 @@ export default function CaBills() {
       })
     } catch (requestError) {
       console.error('Unable to load the CA sheet preview:', requestError)
-      setError(requestError.response?.data?.error || 'CA sheet preview load nahi ho paya.')
+      setError(requestError.response?.data?.error || requestError.message || 'CA sheet preview load nahi ho paya.')
       setPreview(null)
     } finally {
       setLoading(false)
@@ -215,10 +360,8 @@ export default function CaBills() {
     return Number.isNaN(date.getTime()) ? month : date.toLocaleDateString('en-IN', { month: 'long', year: 'numeric' })
   }, [month])
   const issues = preview?.issues || []
-  const incompleteBillCount = new Set(issues
-    .filter(issue => issue.field !== 'Bill No.' || issue.message === 'Bill No. khali hai')
-    .map(issue => String(issue.bill_id))).size
-  const hasMissingBillNo = issues.some(issue => issue.field === 'Bill No.' && issue.message === 'Bill No. khali hai')
+  const duplicateCount = getDuplicateGroups(exportBills).reduce((count, group) => count + group.bills.length - 1, 0)
+  const missingBiltyCount = exportBills.filter(bill => isMissingValue(bill.bilty_no)).length
 
   const openManualEditor = (bill, field) => {
     setEditingManualField({
@@ -246,52 +389,54 @@ export default function CaBills() {
     setSavingManualField(true)
     setError('')
     try {
-      await api.put(`/ca-sheets/${month}/bills/${editingManualField.billId}/manual-fields`, {
-        [editingManualField.field]: editingManualField.value
-      })
+      const value = String(editingManualField.value || '').trim()
+      if (!value) throw new Error(`${editingManualField.field === 'bilty_no' ? 'Bilty No.' : 'GST No.'} khali nahi ho sakta.`)
+      const field = editingManualField.field
+      if (field === 'party_gst') {
+        const gstError = getGstinError(value)
+        if (gstError) throw new Error(gstError)
+      }
+      const overrides = readLocalObject(caManualStorageKey(month))
+      overrides[editingManualField.billId] = {
+        ...overrides[editingManualField.billId],
+        [field]: field === 'party_gst' ? normalizeGstin(value) : value
+      }
+      window.localStorage.setItem(caManualStorageKey(month), JSON.stringify(overrides))
       clearCaPreviewCache(month)
       setEditingManualField(null)
-      setGenerationMessage('Aapka manual CA field save hua; original Bill record unchanged hai.')
+      setGenerationMessage('Detail isi browser mein save hui. Original Bill aur database unchanged hain.')
       setOffset(0)
       await loadPreview(0)
     } catch (requestError) {
       console.error('Unable to save the manual CA field:', requestError)
-      setError(requestError.response?.data?.error || 'Manual CA field save nahi ho paya.')
+      setError(requestError.message || 'Manual CA field browser mein save nahi ho paya.')
     } finally {
       setSavingManualField(false)
     }
   }
 
-  const generateSheet = async (mode = 'strict') => {
-    if (!preview?.total_bills || generating) return
+  const downloadSheet = async (bills) => {
+    if (generating) return
     setGenerating(true)
     setSlowGeneration(false)
     setError('')
     setGenerationMessage('')
-    setGenerateChoiceOpen(false)
+    setGenerateConfirmationOpen(false)
     const slowTimer = window.setTimeout(() => setSlowGeneration(true), 5000)
     try {
       const [xlsxModule, zip] = await Promise.all([import('xlsx-js-style'), import('fflate')])
+      await new Promise(resolve => window.setTimeout(resolve, 0))
       const XLSX = xlsxModule.default || xlsxModule
-      const response = await api.post(`/ca-sheets/${month}/generate`, { mode })
-      const bills = response.data?.bills
-      if (!Array.isArray(bills) || !bills.length) throw new Error('Server ne generated bills nahi bheje.')
       const workbook = buildWorkbook(bills, XLSX)
       downloadWorkbook(workbook, `BTC_Bills_for_CA_${month}.xlsx`, XLSX, zip)
+      const locallyExportedCount = saveLocalExports(month, bills)
       clearCaPreviewCache(month)
-      const skipped = response.data?.skipped_bill_nos || []
-      setGenerationMessage(
-        skipped.length
-          ? `${bills.length} bills ki sheet download hui; ${skipped.length} incomplete bills is export mein skip rahe.`
-          : `${bills.length} bills generate karke CA Sheet me lock kar diye gaye.`
-      )
+      setGenerationMessage(`${bills.length} bills ki Excel download hui. Export status isi browser mein save hai; bill database mein koi write nahi hui (${locallyExportedCount} bill local export list mein).`)
       setOffset(0)
       await loadPreview(0)
     } catch (requestError) {
       console.error('CA sheet generation failed:', requestError)
-      const responseIssues = requestError.response?.data?.issues
-      if (Array.isArray(responseIssues)) setPreview(current => current ? { ...current, issues: responseIssues, can_generate: false } : current)
-      setError(requestError.response?.data?.error || requestError.message || 'Excel sheet generate nahi hui.')
+      setError(requestError.message || 'Excel sheet generate nahi hui.')
     } finally {
       window.clearTimeout(slowTimer)
       setGenerating(false)
@@ -299,19 +444,29 @@ export default function CaBills() {
     }
   }
 
-  const requestGenerate = () => {
-    if (!preview?.total_bills || generating) return
-    const issues = preview.issues || []
-    if (issues.some(issue => issue.field === 'Bill No.' && issue.message === 'Ye Bill pehle se add hai')) {
-      setError('Duplicate Bill No. mila hai. Duplicate ko alag se theek kiye bina sheet generate nahi hogi.')
-      return
+  const requestGenerate = async () => {
+    if (generating || preparingExport) return
+    setPreparingExport(true)
+    setSlowPreparation(false)
+    setError('')
+    setGenerationMessage('')
+    const slowTimer = window.setTimeout(() => setSlowPreparation(true), 5000)
+    try {
+      const response = await api.get(`/ca-sheets/${month}/export-data`, { timeout: 30_000 })
+      const localExportTokens = new Set(readLocalExportTokens(month))
+      const bills = (response.data?.bills || [])
+        .filter(bill => !wasExportedLocally(bill, localExportTokens))
+        .map(bill => ({ ...bill, party_gst_source: bill.party_gst_source ?? bill.party_gst ?? '' }))
+      setExportBills(sortBills(bills))
+      setGenerateConfirmationOpen(true)
+    } catch (requestError) {
+      console.error('Unable to prepare the CA Excel download:', requestError)
+      setError(requestError.response?.data?.error || (requestError.code === 'ECONNABORTED' ? '30 second mein bills load nahi hue; server/database ne samay par jawab nahi diya.' : requestError.message) || 'Bills Excel ke liye load nahi ho paye.')
+    } finally {
+      window.clearTimeout(slowTimer)
+      setPreparingExport(false)
+      setSlowPreparation(false)
     }
-    if (issues.length) {
-      setGenerateChoiceOpen(true)
-      setError('')
-      return
-    }
-    generateSheet('strict')
   }
 
   const downloadLatestSheet = async () => {
@@ -342,7 +497,7 @@ export default function CaBills() {
         <div className="mx-auto flex max-w-7xl items-center justify-between gap-3 px-4 py-4">
           <div>
             <h1 className="text-xl font-bold">Bills for CA</h1>
-            <p className="mt-1 text-sm text-blue-100">Mahine ke hisaab se bills check karke Excel sheet banayein.</p>
+            <p className="mt-1 text-sm text-blue-100">Mahine ke hisaab se bills check karke Excel sheet banayein. Corrections aur export list sirf isi browser mein save hoti hain.</p>
           </div>
           <Link to="/bills" className="rounded-lg bg-white/15 px-4 py-2 text-sm font-semibold hover:bg-white/25">← Bill List</Link>
         </div>
@@ -375,7 +530,7 @@ export default function CaBills() {
 
         {issues.length > 0 && (
           <section className="rounded-xl border border-amber-300 bg-amber-50 p-5">
-            <h2 className="font-bold text-amber-950">Generate karne se pehle in bills ko check karein</h2>
+            <h2 className="font-bold text-amber-950">Excel mein review karne wali details</h2>
             <ul className="mt-3 space-y-2 text-sm text-amber-900">
               {issues.map((issue, index) => (
                 <li key={`${issue.bill_no}-${issue.field}-${index}`} className="rounded-md bg-white/70 px-3 py-2">
@@ -404,14 +559,13 @@ export default function CaBills() {
               <button
                 type="button"
                 onClick={requestGenerate}
-                disabled={loading || generating || !preview?.total_bills}
-                className="rounded-lg bg-emerald-700 px-5 py-2.5 text-sm font-bold text-white hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-50"
+                className="rounded-lg bg-emerald-700 px-5 py-2.5 text-sm font-bold text-white hover:bg-emerald-800"
               >
-                {generating ? 'Sheet ban rahi hai…' : 'Final / Generate Excel'}
+                {generating || preparingExport ? 'Sheet ban rahi hai…' : 'Final / Generate Excel'}
               </button>
             </div>
           </div>
-          {generating && <p role="status" className="border-b border-emerald-100 bg-emerald-50 px-5 py-3 text-sm font-semibold text-emerald-800">{slowGeneration ? 'Sheet ban rahi hai... 50% ho gaya...' : 'Sheet ban rahi hai...'}</p>}
+          {(generating || preparingExport) && <p role="status" className="border-b border-emerald-100 bg-emerald-50 px-5 py-3 text-sm font-semibold text-emerald-800">{slowGeneration || slowPreparation ? 'Sheet ban rahi hai... 50% ho gaya...' : 'Sheet ban rahi hai...'}</p>}
           {loading ? <p className="p-8 text-center text-slate-500">Bills check ho rahe hain…</p> : !preview?.bills?.length ? (
             <p className="p-8 text-center text-slate-500">Is mahine koi naya bill nahi hai.</p>
           ) : (
@@ -444,7 +598,7 @@ export default function CaBills() {
                         {bill.party_gst_error && <p className="mt-1 text-xs font-semibold">{bill.party_gst_error}</p>}
                       </td>
                       <td className="whitespace-nowrap px-4 py-3">{bill.vehicle_no || '—'}</td>
-                      <td className={`px-4 py-3 ${String(bill.bilty_no || '').trim() ? '' : 'bg-yellow-100 font-bold text-amber-900'}`}>
+                      <td className={`px-4 py-3 ${isMissingValue(bill.bilty_no) ? 'bg-yellow-100 font-bold text-amber-900' : ''}`}>
                         {editingManualField?.billId === String(bill.id) && editingManualField.field === 'bilty_no' ? (
                           <form onSubmit={saveManualField} className="min-w-48 space-y-1">
                             <input aria-label={`Bilty No. for ${bill.bill_no}`} autoFocus value={editingManualField.value} onChange={event => setEditingManualField(current => ({ ...current, value: event.target.value }))} className="w-full rounded border border-slate-300 px-2 py-1" />
@@ -455,7 +609,7 @@ export default function CaBills() {
                           </form>
                         ) : (
                           <button type="button" onClick={() => openManualEditor(bill, 'bilty_no')} className="text-left font-semibold underline decoration-dotted underline-offset-2">
-                            {String(bill.bilty_no || '').trim() || 'BILTY NAHI HAI'}
+                            {isMissingValue(bill.bilty_no) ? 'BILTY NAHI HAI' : bill.bilty_no}
                           </button>
                         )}
                       </td>
@@ -474,31 +628,15 @@ export default function CaBills() {
           )}
         </section>
       </main>
-      {generateChoiceOpen && (
-        <div role="dialog" aria-modal="true" aria-labelledby="ca-generate-choice-title" className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-900/50 p-4">
-          <section className="w-full max-w-xl rounded-xl bg-white p-5 shadow-xl">
-            <h2 id="ca-generate-choice-title" className="text-lg font-bold text-slate-900">Adhure bills mile hain</h2>
-            <p className="mt-1 text-sm text-slate-600">{incompleteBillCount} bill mein Bilty, GST ya doosri detail check karni hai. Kaise aage badhein?</p>
-            <div className="mt-4 space-y-2">
-              <button type="button" onClick={() => {
-                const issue = issues.find(item => item.field === 'Bilty No. (LR No.)' || item.field === 'Bill To Party GST No.')
-                setGenerateChoiceOpen(false)
-                if (issue) editIssue(issue)
-                else setError('Is bill ki galti Bilty/GST nahi hai. Option 2 se skip karein ya option 3 se warning ke saath include karein.')
-              }} className="w-full rounded-lg border border-slate-300 p-3 text-left text-sm font-bold text-slate-800 hover:bg-slate-50">
-                [1] PEHLE GALTI SAHI KARO — Bilty / GST yahin bharein
-              </button>
-              <button type="button" onClick={() => generateSheet('skip_incomplete')} className="w-full rounded-lg bg-emerald-700 p-3 text-left text-sm font-bold text-white hover:bg-emerald-800">
-                [2] ADHURE BILL KO CHHOD KE BANAO — {incompleteBillCount} adhure bill skip karein
-              </button>
-              <button type="button" disabled={hasMissingBillNo} onClick={() => generateSheet('include_incomplete')} className="w-full rounded-lg bg-amber-600 p-3 text-left text-sm font-bold text-white hover:bg-amber-700 disabled:cursor-not-allowed disabled:opacity-50">
-                [3] PHIR BHI POORI SHEET BANAO — adhure fields ko warning ke saath include karein
-              </button>
-              {hasMissingBillNo && <p className="text-xs font-semibold text-red-700">Bill No. khali hone par option 3 available nahi; pehle Bill No. sahi karein ya bill skip karein.</p>}
-            </div>
-            <div className="mt-4 flex justify-end">
-              <button type="button" onClick={() => setGenerateChoiceOpen(false)} className="rounded border border-slate-300 px-4 py-2 text-sm font-bold text-slate-700">CANCEL</button>
-            </div>
+      {generateConfirmationOpen && (
+        <div role="dialog" aria-modal="true" aria-labelledby="ca-generate-confirmation-title" className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-900/50 p-4">
+          <section className="w-full max-w-md rounded-xl bg-white p-5 shadow-xl">
+            <h2 id="ca-generate-confirmation-title" className="text-lg font-bold text-slate-900">
+              {duplicateCount} Bill Duplicate hai, {missingBiltyCount} Bill me Bilty khali hai. Kya karna hai?
+            </h2>
+            <button type="button" onClick={() => downloadSheet(exportBills)} className="mt-4 w-full rounded-lg bg-emerald-700 p-3 text-sm font-bold text-white hover:bg-emerald-800">
+              SHEET BANA DO
+            </button>
           </section>
         </div>
       )}
