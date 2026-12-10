@@ -272,6 +272,7 @@ async function runMigrations() {
     `CREATE TABLE IF NOT EXISTS bill_items (id SERIAL PRIMARY KEY, bill_id INTEGER REFERENCES bill_book(id) ON DELETE RESTRICT, lr_no TEXT, invoice_no TEXT, from_name TEXT, to_name TEXT, weight_mt NUMERIC DEFAULT 0, packages INTEGER DEFAULT 0, freight NUMERIC DEFAULT 0, loading NUMERIC DEFAULT 0, unloading NUMERIC DEFAULT 0, other_charges NUMERIC DEFAULT 0, total NUMERIC DEFAULT 0, created_at TIMESTAMP DEFAULT NOW(), is_deleted BOOLEAN NOT NULL DEFAULT FALSE, deleted_at TIMESTAMPTZ)`,
     `CREATE TABLE IF NOT EXISTS ca_sheet_exports (id SERIAL PRIMARY KEY, month_key TEXT NOT NULL, generated_by TEXT, generated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), snapshot JSONB NOT NULL DEFAULT '[]'::jsonb)`,
     `CREATE TABLE IF NOT EXISTS ca_sheet_export_bills (bill_id INTEGER PRIMARY KEY REFERENCES bill_book(id) ON DELETE RESTRICT, normalized_bill_no TEXT NOT NULL UNIQUE, export_id INTEGER NOT NULL REFERENCES ca_sheet_exports(id) ON DELETE RESTRICT, month_key TEXT NOT NULL, bill_no TEXT NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`,
+    `CREATE TABLE IF NOT EXISTS ca_bill_manual_overrides (bill_id INTEGER PRIMARY KEY REFERENCES bill_book(id) ON DELETE RESTRICT, bilty_no TEXT, party_gst TEXT, updated_by TEXT, updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), CHECK (bilty_no IS NOT NULL OR party_gst IS NOT NULL))`,
     `CREATE TABLE IF NOT EXISTS money_receipts (id SERIAL PRIMARY KEY, mr_no TEXT UNIQUE NOT NULL, mr_date DATE NOT NULL, branch_id INTEGER, party_type TEXT NOT NULL, party_name TEXT NOT NULL, bilty_id INTEGER, bilty_lr_no TEXT, bill_id INTEGER, bill_no TEXT, amount NUMERIC NOT NULL, payment_mode TEXT DEFAULT 'Cash', is_advance BOOLEAN DEFAULT FALSE, remarks TEXT, created_by TEXT, created_at TIMESTAMP DEFAULT NOW(), updated_at TIMESTAMP DEFAULT NOW())`,
     `CREATE TABLE IF NOT EXISTS party_ledger (id SERIAL PRIMARY KEY, party_code TEXT NOT NULL, branch_id INTEGER, transaction_date DATE, transaction_type TEXT, reference_no TEXT, debit NUMERIC DEFAULT 0, credit NUMERIC DEFAULT 0, balance NUMERIC DEFAULT 0, remarks TEXT, created_at TIMESTAMP DEFAULT NOW())`,
     `CREATE TABLE IF NOT EXISTS expenses (id SERIAL PRIMARY KEY, expense_date DATE, branch_id INTEGER, category TEXT, description TEXT, amount NUMERIC, payment_mode TEXT, bill_no TEXT, approved_by TEXT, created_at TIMESTAMP DEFAULT NOW())`,
@@ -3443,9 +3444,21 @@ function normalizeCaGstin(value) {
   return String(value || '').trim().replace(/^GST\s*:\s*/i, '').replace(/\s/g, '').toUpperCase();
 }
 
-function validCaGstin(value) {
-  const gstin = normalizeCaGstin(value);
-  if (!/^(0[1-9]|[1-3][0-9]|97)[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(gstin)) return false;
+function caGstinError(value) {
+  const rawGstin = String(value || '').trim().replace(/^GST\s*:\s*/i, '');
+  if (!rawGstin) return 'GST No. khali hai.';
+  if (/\s/.test(rawGstin)) return 'GST No. ke andar extra space hai; spaces hataiye.';
+  const gstin = rawGstin.toUpperCase();
+  if (gstin.length !== 15) return `GST No. 15 character ka hona chahiye; abhi ${gstin.length} character hain.`;
+  if (!/^(0[1-9]|[12][0-9]|3[0-8]|97)$/.test(gstin.slice(0, 2))) {
+    return 'GST No. ke pehle 2 digit valid state code nahi hain.';
+  }
+  if (!/^[A-Z]{5}[0-9]{4}[A-Z]$/.test(gstin.slice(2, 12))) {
+    return 'GST No. ke PAN wale 10 character ka format galat hai.';
+  }
+  if (!/^[1-9A-Z]$/.test(gstin[12])) return 'GST No. ka 13va character entity code galat hai.';
+  if (gstin[13] !== 'Z') return 'GST No. ka 14va character Z hona chahiye.';
+  if (!/^[0-9A-Z]$/.test(gstin[14])) return 'GST No. ka aakhri checksum character galat hai.';
   const alphabet = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ';
   let factor = 2;
   let sum = 0;
@@ -3455,7 +3468,10 @@ function validCaGstin(value) {
     factor = factor === 2 ? 1 : 2;
   }
   const checksum = alphabet[(36 - (sum % 36)) % 36];
-  return gstin[14] === checksum;
+  if (gstin[14] !== checksum) {
+    return `GST checksum match nahi hai: aakhri character ${gstin[14]} hai; expected ${checksum} hai.`;
+  }
+  return '';
 }
 
 async function loadCaMonthBills(queryable, range, forUpdate = false, page = null) {
@@ -3485,6 +3501,8 @@ async function loadCaMonthBills(queryable, range, forUpdate = false, page = null
   const result = await queryable.query(
     `${pageCte}
      SELECT b.*, COALESCE(br.branch_name, b.branch_code, '') AS ca_branch_name,
+       ca_override.bilty_no AS ca_override_bilty_no,
+       ca_override.party_gst AS ca_override_party_gst,
        linked.bilty_no, COALESCE(linked.consignment_rows, '[]'::json) AS consignment_rows,
        COALESCE(direct_c.lr_no, '') AS direct_lr_no,
        direct_c.consignor_name AS direct_consignor_name,
@@ -3494,6 +3512,7 @@ async function loadCaMonthBills(queryable, range, forUpdate = false, page = null
      FROM bill_book b
      LEFT JOIN branches br ON br.id = b.branch_id
      LEFT JOIN consignments direct_c ON direct_c.id = b.bilty_id
+     LEFT JOIN ca_bill_manual_overrides ca_override ON ca_override.bill_id = b.id
      LEFT JOIN LATERAL (
        SELECT STRING_AGG(DISTINCT linked_lr.lr_no, ', ' ORDER BY linked_lr.lr_no) AS bilty_no,
          JSON_AGG(JSON_BUILD_OBJECT(
@@ -3533,16 +3552,19 @@ async function loadCaMonthBills(queryable, range, forUpdate = false, page = null
     const taxableAmount = caAmount(bill.trip_subtotal)
       || caAmount(bill.amount)
       || Math.max(grandTotal - caAmount(bill.gst_amount), 0);
+    const partyGstSource = String(bill.ca_override_party_gst ?? bill.party_gst ?? '');
     return {
       id: bill.id,
       bill_no: String(bill.bill_no || '').trim(),
       bill_date: bill.bill_date,
       branch: caBranchLabel(bill.ca_branch_name),
       party_name: String(bill.party_name || '').trim().toUpperCase(),
-      party_gst: normalizeCaGstin(bill.party_gst),
+      party_gst_source: partyGstSource,
+      party_gst: normalizeCaGstin(partyGstSource),
+      party_gst_error: caGstinError(partyGstSource),
       po_no: bill.po_no || '',
       vehicle_no: bill.vehicle_no || '',
-      bilty_no: bill.bilty_no || bill.lr_nos || bill.direct_lr_no || '',
+      bilty_no: bill.ca_override_bilty_no || bill.bilty_no || bill.lr_nos || bill.direct_lr_no || '',
       consignor_label: consignorLabel,
       consignee_label: consigneeLabel,
       taxable_amount: taxableAmount,
@@ -3555,9 +3577,11 @@ async function loadCaMonthBills(queryable, range, forUpdate = false, page = null
 async function loadCaMonthValidationBills(queryable, range) {
   const result = await queryable.query(
     `SELECT b.id, b.bill_no, b.vehicle_no, b.party_gst,
-       COALESCE(NULLIF(linked.bilty_no, ''), NULLIF(TRIM(b.lr_nos), ''), direct_c.lr_no, '') AS bilty_no
+       ca_override.party_gst AS ca_override_party_gst,
+       COALESCE(NULLIF(TRIM(ca_override.bilty_no), ''), NULLIF(linked.bilty_no, ''), NULLIF(TRIM(b.lr_nos), ''), direct_c.lr_no, '') AS bilty_no
      FROM bill_book b
      LEFT JOIN consignments direct_c ON direct_c.id = b.bilty_id
+     LEFT JOIN ca_bill_manual_overrides ca_override ON ca_override.bill_id = b.id
      LEFT JOIN LATERAL (
        SELECT STRING_AGG(DISTINCT linked_lr.lr_no, ', ' ORDER BY linked_lr.lr_no) AS bilty_no
        FROM (
@@ -3577,11 +3601,16 @@ async function loadCaMonthValidationBills(queryable, range) {
      ORDER BY b.bill_date ASC, b.id ASC`,
     [range.startDate, range.endDate, range.monthKey]
   );
-  return result.rows.map(bill => ({
-    ...bill,
-    bill_no: String(bill.bill_no || '').trim(),
-    party_gst: normalizeCaGstin(bill.party_gst)
-  }));
+  return result.rows.map(bill => {
+    const partyGstSource = String(bill.ca_override_party_gst ?? bill.party_gst ?? '');
+    return {
+      ...bill,
+      bill_no: String(bill.bill_no || '').trim(),
+      party_gst_source: partyGstSource,
+      party_gst: normalizeCaGstin(partyGstSource),
+      party_gst_error: caGstinError(partyGstSource)
+    };
+  });
 }
 
 async function findCaDuplicateBillNos(queryable, bills) {
@@ -3607,13 +3636,22 @@ function getCaSheetIssues(bills, duplicateBillNos = new Set()) {
   for (const bill of bills) {
     const billNo = bill.bill_no || '(Bill No. missing)';
     const normalizedBillNo = String(bill.bill_no || '').trim().toUpperCase();
-    if (!bill.bill_no) issues.push({ bill_no: billNo, field: 'Bill No.', message: 'Bill No. khali hai' });
+    const addIssue = (field, message) => issues.push({
+      bill_id: bill.id,
+      bill_no: billNo,
+      field,
+      message,
+      ...(field === 'Bilty No. (LR No.)' ? { current_value: bill.bilty_no || '' } : {}),
+      ...(field === 'Bill To Party GST No.' ? { current_value: bill.party_gst_source ?? bill.party_gst ?? '' } : {})
+    });
+    if (!bill.bill_no) addIssue('Bill No.', 'Bill No. khali hai');
     if (bill.bill_no && (counts.get(normalizedBillNo) > 1 || duplicateBillNos.has(normalizedBillNo))) {
-      issues.push({ bill_no: billNo, field: 'Bill No.', message: 'Ye Bill pehle se add hai' });
+      addIssue('Bill No.', 'Ye Bill pehle se add hai');
     }
-    if (!String(bill.vehicle_no || '').trim()) issues.push({ bill_no: billNo, field: 'Vehicle No.', message: 'Vehicle No. khali hai' });
-    if (!String(bill.bilty_no || '').trim()) issues.push({ bill_no: billNo, field: 'Bilty No. (LR No.)', message: 'Bilty No. khali hai' });
-    if (!validCaGstin(bill.party_gst)) issues.push({ bill_no: billNo, field: 'Bill To Party GST No.', message: 'GST No. khali ya galat hai' });
+    if (!String(bill.vehicle_no || '').trim()) addIssue('Vehicle No.', 'Vehicle No. khali hai.');
+    if (!String(bill.bilty_no || '').trim()) addIssue('Bilty No. (LR No.)', 'Bilty No. khali hai.');
+    const gstError = bill.party_gst_error || caGstinError(bill.party_gst_source ?? bill.party_gst);
+    if (gstError) addIssue('Bill To Party GST No.', gstError);
   }
   return issues;
 }
@@ -3668,7 +3706,7 @@ app.get('/api/ca-sheets/:month', authMiddleware, async (req, res) => {
     const issues = getCaSheetIssues(validationBills, duplicateBillNos);
     for (const bill of validationBills) {
       if (lockedNumbers.has(bill.bill_no.toUpperCase())) {
-        issues.push({ bill_no: bill.bill_no, field: 'Bill No.', message: 'Ye Bill pehle se add hai' });
+        issues.push({ bill_id: bill.id, bill_no: bill.bill_no, field: 'Bill No.', message: 'Ye Bill pehle se add hai' });
       }
     }
     const uniqueIssues = [...new Map(
@@ -3693,6 +3731,61 @@ app.get('/api/ca-sheets/:month', authMiddleware, async (req, res) => {
   } catch (error) {
     console.error('GET /api/ca-sheets/:month error:', error.message);
     res.status(500).json({ error: 'Unable to load the CA sheet preview.' });
+  }
+});
+
+app.put('/api/ca-sheets/:month/bills/:id/manual-fields', authMiddleware, async (req, res) => {
+  if (!requireCaAdmin(req, res)) return;
+  const range = caMonthRange(req.params.month);
+  if (!range) return res.status(400).json({ error: 'Month must be in YYYY-MM format.' });
+  if (!/^\d+$/.test(req.params.id)) return res.status(400).json({ error: 'Bill ID galat hai.' });
+  const body = req.body && typeof req.body === 'object' ? req.body : {};
+  const hasBiltyNo = Object.hasOwn(body, 'bilty_no');
+  const hasGstin = Object.hasOwn(body, 'party_gst');
+  if (!hasBiltyNo && !hasGstin) return res.status(400).json({ error: 'Bilty No. ya GST No. enter karein.' });
+  const biltyNo = hasBiltyNo ? String(body.bilty_no || '').trim() : null;
+  if (hasBiltyNo && !biltyNo) return res.status(400).json({ error: 'Bilty No. khali nahi ho sakta.' });
+  const gstinInput = hasGstin ? String(body.party_gst || '') : null;
+  const gstinError = hasGstin ? caGstinError(gstinInput) : '';
+  if (gstinError) return res.status(400).json({ error: gstinError });
+  const gstin = hasGstin ? normalizeCaGstin(gstinInput) : null;
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', ['ca-sheet-bill-locks']);
+    const bill = await client.query(
+      `SELECT id FROM bill_book
+       WHERE id = $1 AND bill_date >= $2::DATE AND bill_date <= $3::DATE
+         AND COALESCE(is_deleted, FALSE) = FALSE FOR UPDATE`,
+      [req.params.id, range.startDate, range.endDate]
+    );
+    if (!bill.rows[0]) {
+      await client.query('ROLLBACK');
+      return res.status(404).json({ error: 'Is mahine ka active Bill nahi mila.' });
+    }
+    const locked = await client.query('SELECT 1 FROM ca_sheet_export_bills WHERE bill_id = $1', [bill.rows[0].id]);
+    if (locked.rows.length) {
+      await client.query('ROLLBACK');
+      return res.status(409).json({ error: 'Yeh Bill CA sheet mein lock ho chuka hai; override edit nahi ho sakta.' });
+    }
+    await client.query(
+      `INSERT INTO ca_bill_manual_overrides (bill_id, bilty_no, party_gst, updated_by)
+       VALUES ($1, $2, $3, $4)
+       ON CONFLICT (bill_id) DO UPDATE SET
+         bilty_no = COALESCE(EXCLUDED.bilty_no, ca_bill_manual_overrides.bilty_no),
+         party_gst = COALESCE(EXCLUDED.party_gst, ca_bill_manual_overrides.party_gst),
+         updated_by = EXCLUDED.updated_by,
+         updated_at = NOW()`,
+      [bill.rows[0].id, biltyNo, gstin, req.user.username || null]
+    );
+    await client.query('COMMIT');
+    res.json({ success: true, message: 'Manual CA field save hua; original Bill record unchanged hai.' });
+  } catch (error) {
+    await client.query('ROLLBACK').catch(rollbackError => console.error('Manual CA field rollback failed:', rollbackError.message));
+    console.error('PUT /api/ca-sheets/:month/bills/:id/manual-fields error:', error.message);
+    res.status(500).json({ error: 'Manual CA field save nahi ho paya.' });
+  } finally {
+    client.release();
   }
 });
 
@@ -3723,6 +3816,9 @@ app.post('/api/ca-sheets/:month/generate', authMiddleware, async (req, res) => {
   if (!requireCaAdmin(req, res)) return;
   const range = caMonthRange(req.params.month);
   if (!range) return res.status(400).json({ error: 'Month must be in YYYY-MM format.' });
+  const mode = ['strict', 'skip_incomplete', 'include_incomplete'].includes(req.body?.mode)
+    ? req.body.mode
+    : 'strict';
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
@@ -3733,19 +3829,59 @@ app.post('/api/ca-sheets/:month/generate', authMiddleware, async (req, res) => {
       [range.monthKey]
     );
     const lockedBillIds = new Set(lockedResult.rows.map(row => String(row.bill_id)));
-    const bills = allBills.filter(bill => !lockedBillIds.has(String(bill.id)));
-    const duplicateBillNos = await findCaDuplicateBillNos(client, allBills);
-    const issues = getCaSheetIssues(allBills, duplicateBillNos)
-      .filter(issue => bills.some(bill => bill.bill_no === issue.bill_no || (!bill.bill_no && issue.bill_no === '(Bill No. missing)')));
-    if (issues.length) {
+    const pendingBills = allBills.filter(bill => !lockedBillIds.has(String(bill.id)));
+    const duplicateBillNos = await findCaDuplicateBillNos(client, pendingBills);
+    const issues = getCaSheetIssues(pendingBills, duplicateBillNos);
+    const duplicateIssues = issues.filter(issue => issue.field === 'Bill No.' && issue.message === 'Ye Bill pehle se add hai');
+    if (duplicateIssues.length) {
       await client.query('ROLLBACK');
-      return res.status(409).json({ error: 'Sheet generate karne se pehle in errors ko theek karein.', issues });
+      return res.status(409).json({ error: 'Ye Bill pehle se add hai', issues: duplicateIssues });
     }
-    if (!bills.length) {
+    let selectedBills = pendingBills;
+    if (mode === 'strict' && issues.length) {
       await client.query('ROLLBACK');
-      return res.status(409).json({ error: 'Is mahine ke saare bills pehle hi CA sheet me bheje ja chuke hain.' });
+      return res.status(409).json({ error: 'Incomplete bills ke liye skip ya include option chunein.', issues });
+    }
+    if (mode === 'skip_incomplete') {
+      const incompleteBillIds = new Set(issues.map(issue => String(issue.bill_id)));
+      selectedBills = pendingBills.filter(bill => !incompleteBillIds.has(String(bill.id)));
+    }
+    if (mode === 'include_incomplete' && issues.some(issue => issue.field === 'Bill No.')) {
+      await client.query('ROLLBACK');
+      return res.status(409).json({
+        error: 'Bill No. khali hai ya duplicate hai; is bill ko safe tareeke se lock nahi kiya ja sakta.',
+        issues: issues.filter(issue => issue.field === 'Bill No.')
+      });
+    }
+    if (!selectedBills.length) {
+      await client.query('ROLLBACK');
+      return res.status(409).json({ error: 'Chune gaye option mein export karne ke liye koi bill nahi bacha.' });
     }
 
+    const selectedIds = new Set(selectedBills.map(bill => String(bill.id)));
+    const skippedBillNos = pendingBills
+      .filter(bill => !selectedIds.has(String(bill.id)))
+      .map(bill => bill.bill_no || '(Bill No. missing)');
+    const issuesByBillId = new Map();
+    for (const issue of issues) {
+      const billIssues = issuesByBillId.get(String(issue.bill_id)) || [];
+      billIssues.push(issue);
+      issuesByBillId.set(String(issue.bill_id), billIssues);
+    }
+    const bills = selectedBills.map(bill => {
+      if (mode !== 'include_incomplete') return bill;
+      const billIssues = issuesByBillId.get(String(bill.id)) || [];
+      const biltyMissing = billIssues.some(issue => issue.field === 'Bilty No. (LR No.)');
+      const gstIssue = billIssues.find(issue => issue.field === 'Bill To Party GST No.');
+      const vehicleMissing = billIssues.some(issue => issue.field === 'Vehicle No.');
+      return {
+        ...bill,
+        vehicle_no: vehicleMissing ? 'VEHICLE NO NAHI HAI' : bill.vehicle_no,
+        bilty_no: biltyMissing ? 'BILTY NAHI HAI' : bill.bilty_no,
+        party_gst: gstIssue ? 'GST GALAT HAI' : bill.party_gst,
+        party_gst_error: gstIssue?.message || bill.party_gst_error
+      };
+    });
     const exportedNumbers = await client.query(
       `SELECT normalized_bill_no FROM ca_sheet_export_bills WHERE normalized_bill_no = ANY($1::TEXT[])`,
       [bills.map(bill => bill.bill_no.toUpperCase())]
@@ -3773,7 +3909,14 @@ app.post('/api/ca-sheets/:month/generate', authMiddleware, async (req, res) => {
       );
     }
     await client.query('COMMIT');
-    res.json({ success: true, month: range.monthKey, generated_at: exportResult.rows[0].generated_at, bills });
+    res.json({
+      success: true,
+      month: range.monthKey,
+      generated_at: exportResult.rows[0].generated_at,
+      included_count: bills.length,
+      skipped_bill_nos: skippedBillNos,
+      bills
+    });
   } catch (error) {
     await client.query('ROLLBACK').catch(rollbackError => console.error('CA sheet transaction rollback failed:', rollbackError.message));
     console.error('POST /api/ca-sheets/:month/generate error:', error.message);
@@ -5445,7 +5588,7 @@ app.get('/api/backup/export', authMiddleware, async (req, res) => {
     if (req.user.role !== 'admin') return res.status(403).json({ error: 'Only admin can backup data' });
     console.log('📦 Starting full database backup...');
     await ensureBranchPaymentsSchema();
-    const tables = ['branches', 'users', 'parties', 'customers', 'drivers', 'vehicles', 'freight_rates', 'materials', 'routes', 'consignments', 'bill_book', 'document_series', 'bill_items', 'bill_clear_entries', 'money_receipts', 'party_ledger', 'expenses', 'claims', 'commissions', 'audit_logs', 'gate_passes', 'gadi_challans', 'trips', 'rate_contracts', 'manifests', 'manifest_items', 'pod_records', 'branch_payments', 'branch_ledger'];
+    const tables = ['branches', 'users', 'parties', 'customers', 'drivers', 'vehicles', 'freight_rates', 'materials', 'routes', 'consignments', 'bill_book', 'document_series', 'bill_items', 'ca_bill_manual_overrides', 'bill_clear_entries', 'money_receipts', 'party_ledger', 'expenses', 'claims', 'commissions', 'audit_logs', 'gate_passes', 'gadi_challans', 'trips', 'rate_contracts', 'manifests', 'manifest_items', 'pod_records', 'branch_payments', 'branch_ledger'];
     const backupData = { backup_date: new Date().toISOString(), software_version: '6.0', taken_by: req.user.username, data: {} };
     for (const table of tables) {
       try {
