@@ -2,12 +2,14 @@ import { HashRouter, Routes, Route, Navigate, useLocation, useParams } from 'rea
 import { lazy, Suspense, useEffect } from 'react'
 import { useAuth } from './AuthContext'
 import { autoBackup } from './utils/autoBackup'
+import CaSheetReminder from './components/CaSheetReminder'
 
 const TMSDashboard = lazy(() => import('./pages/dashboard/TMSDashboard'))
 const Consignments = lazy(() => import('./pages/Consignments'))
 const BiltyEntry = lazy(() => import('./pages/BiltyEntry'))
 const BillEntry = lazy(() => import('./pages/BillEntry'))
 const BillList = lazy(() => import('./pages/BillList'))
+const CaBills = lazy(() => import('./pages/CaBills'))
 const BillClear = lazy(() => import('./pages/BillClear'))
 const BillPrint = lazy(() => import('./pages/BillPrint'))
 const Customers = lazy(() => import('./pages/Customers'))
@@ -293,6 +295,7 @@ function App() {
   return (
     <HashRouter>
       <Suspense fallback={<LoadingFallback />}>
+        <CaSheetReminder enabled={currentUser?.role === 'admin'} />
         <Routes>
           <Route path="/login" element={<Login />} />
           <Route path="/admin/login" element={<Login />} />
@@ -343,6 +346,7 @@ function App() {
           <Route path="/consignments/:id/edit" element={<PrivateRoute><BiltyEntry /></PrivateRoute>} />
           <Route path="/consignment/:id/edit" element={<PrivateRoute><BiltyEntry /></PrivateRoute>} />
           <Route path="/bills" element={<PrivateRoute><BillList /></PrivateRoute>} />
+          <Route path="/ca-bills" element={<PrivateRoute><AdminOnly><CaBills /></AdminOnly></PrivateRoute>} />
           <Route path="/bill-clear" element={<PrivateRoute><BillClear /></PrivateRoute>} />
           <Route path="/bills/:id/print" element={<PrivateRoute><BillPrint /></PrivateRoute>} />
           <Route path="/bill-entry" element={<PrivateRoute><BillEntry /></PrivateRoute>} />

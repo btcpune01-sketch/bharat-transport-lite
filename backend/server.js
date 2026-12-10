@@ -268,8 +268,10 @@ async function runMigrations() {
     `CREATE TABLE IF NOT EXISTS routes (id SERIAL PRIMARY KEY, from_city TEXT NOT NULL, to_city TEXT NOT NULL, distance_km NUMERIC, via TEXT, estimated_days INTEGER, is_active BOOLEAN DEFAULT TRUE, created_at TIMESTAMP DEFAULT NOW())`,
     `CREATE TABLE IF NOT EXISTS consignments (id SERIAL PRIMARY KEY, lr_no TEXT NOT NULL, lr_date DATE, branch_id INTEGER, branch_code TEXT, from_name TEXT, to_name TEXT, consignor_code TEXT, consignor_name TEXT, consignor_address TEXT, consignor_gst TEXT, consignee_code TEXT, consignee_name TEXT, consignee_address TEXT, consignee_gst TEXT, invoice_no TEXT, invoice_date TEXT, po_no TEXT, lorry_no TEXT, driver_name TEXT, driver_mobile TEXT, delivery_type TEXT DEFAULT 'DOOR DELIVERY', packages TEXT, no_of_packages TEXT, method_of_packing TEXT, hsn_code TEXT, actual_weight TEXT, charged_weight TEXT, material_desc TEXT, description TEXT, eway_bill_no TEXT, length TEXT, width TEXT, height TEXT, total_cft TEXT, cft_cmt TEXT, declared_value TEXT, basis_party TEXT, basis_booking TEXT DEFAULT 'TO PAY', rv_no TEXT, rv_dt TEXT, rv_am TEXT, insurance_company TEXT, policy_no TEXT, insurance_amount TEXT, freight TEXT, aoc_percent TEXT, material_mgmt_ch TEXT, material_charges TEXT, collection_charges TEXT, door_dly_charges TEXT, door_delivery TEXT, misc_charges TEXT, grand_total TEXT, status TEXT DEFAULT 'Booked', payment_status TEXT DEFAULT 'Unpaid', mr_no TEXT, pod_status TEXT DEFAULT 'Pending', pod_date DATE, pod_remarks TEXT, from_state TEXT, to_state TEXT, transporter_id TEXT, transporter_name TEXT, eway_valid_upto DATE, created_by TEXT, created_at TIMESTAMP DEFAULT NOW(), updated_at TIMESTAMP DEFAULT NOW())`,
     `CREATE TABLE IF NOT EXISTS pod_records (id SERIAL PRIMARY KEY, lr_no TEXT NOT NULL, branch_id INTEGER, delivery_date DATE, delivered_by TEXT, receiver_name TEXT, receiver_signature TEXT, receiver_phone TEXT, delivery_remarks TEXT, photo_url TEXT, status TEXT DEFAULT 'Delivered', created_at TIMESTAMP DEFAULT NOW())`,
-    `CREATE TABLE IF NOT EXISTS bill_book (id SERIAL PRIMARY KEY, bill_no TEXT, bill_date DATE, branch_id INTEGER, party_name TEXT, party_code TEXT, party_gst TEXT, party_address TEXT, from_name TEXT, to_name TEXT, consignor_name TEXT, consignee_name TEXT, vehicle_no TEXT, po_no TEXT, bilty_id INTEGER REFERENCES consignments(id) ON DELETE RESTRICT, lr_nos TEXT, amount TEXT, gst_amount TEXT, total_amount TEXT, grand_total NUMERIC DEFAULT 0, advance_received NUMERIC DEFAULT 0, balance_due NUMERIC DEFAULT 0, net_balance NUMERIC DEFAULT 0, trip_subtotal NUMERIC DEFAULT 0, gst_percent NUMERIC DEFAULT 0, invoice_no TEXT, invoice_date DATE, amount_in_words TEXT, payment_mode TEXT, payment_details TEXT, remarks TEXT, status TEXT DEFAULT 'Pending', payment_status TEXT DEFAULT 'Unpaid', payment_received_date DATE, mr_no TEXT, branch_code TEXT, customer_id INTEGER, created_at TIMESTAMP DEFAULT NOW(), updated_at TIMESTAMP DEFAULT NOW())`,
-    `CREATE TABLE IF NOT EXISTS bill_items (id SERIAL PRIMARY KEY, bill_id INTEGER REFERENCES bill_book(id) ON DELETE RESTRICT, lr_no TEXT, invoice_no TEXT, from_name TEXT, to_name TEXT, weight_mt NUMERIC DEFAULT 0, packages INTEGER DEFAULT 0, freight NUMERIC DEFAULT 0, loading NUMERIC DEFAULT 0, unloading NUMERIC DEFAULT 0, other_charges NUMERIC DEFAULT 0, total NUMERIC DEFAULT 0, created_at TIMESTAMP DEFAULT NOW())`,
+    `CREATE TABLE IF NOT EXISTS bill_book (id SERIAL PRIMARY KEY, bill_no TEXT, bill_date DATE, branch_id INTEGER, party_name TEXT, party_code TEXT, party_gst TEXT, party_address TEXT, from_name TEXT, to_name TEXT, consignor_name TEXT, consignee_name TEXT, vehicle_no TEXT, po_no TEXT, bilty_id INTEGER REFERENCES consignments(id) ON DELETE RESTRICT, lr_nos TEXT, amount TEXT, gst_amount TEXT, total_amount TEXT, grand_total NUMERIC DEFAULT 0, advance_received NUMERIC DEFAULT 0, balance_due NUMERIC DEFAULT 0, net_balance NUMERIC DEFAULT 0, trip_subtotal NUMERIC DEFAULT 0, gst_percent NUMERIC DEFAULT 0, invoice_no TEXT, invoice_date DATE, amount_in_words TEXT, payment_mode TEXT, payment_details TEXT, remarks TEXT, status TEXT DEFAULT 'Pending', payment_status TEXT DEFAULT 'Unpaid', payment_received_date DATE, mr_no TEXT, branch_code TEXT, customer_id INTEGER, created_at TIMESTAMP DEFAULT NOW(), updated_at TIMESTAMP DEFAULT NOW(), is_deleted BOOLEAN NOT NULL DEFAULT FALSE, deleted_at TIMESTAMPTZ)`,
+    `CREATE TABLE IF NOT EXISTS bill_items (id SERIAL PRIMARY KEY, bill_id INTEGER REFERENCES bill_book(id) ON DELETE RESTRICT, lr_no TEXT, invoice_no TEXT, from_name TEXT, to_name TEXT, weight_mt NUMERIC DEFAULT 0, packages INTEGER DEFAULT 0, freight NUMERIC DEFAULT 0, loading NUMERIC DEFAULT 0, unloading NUMERIC DEFAULT 0, other_charges NUMERIC DEFAULT 0, total NUMERIC DEFAULT 0, created_at TIMESTAMP DEFAULT NOW(), is_deleted BOOLEAN NOT NULL DEFAULT FALSE, deleted_at TIMESTAMPTZ)`,
+    `CREATE TABLE IF NOT EXISTS ca_sheet_exports (id SERIAL PRIMARY KEY, month_key TEXT NOT NULL, generated_by TEXT, generated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), snapshot JSONB NOT NULL DEFAULT '[]'::jsonb)`,
+    `CREATE TABLE IF NOT EXISTS ca_sheet_export_bills (bill_id INTEGER PRIMARY KEY REFERENCES bill_book(id) ON DELETE RESTRICT, normalized_bill_no TEXT NOT NULL UNIQUE, export_id INTEGER NOT NULL REFERENCES ca_sheet_exports(id) ON DELETE RESTRICT, month_key TEXT NOT NULL, bill_no TEXT NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`,
     `CREATE TABLE IF NOT EXISTS money_receipts (id SERIAL PRIMARY KEY, mr_no TEXT UNIQUE NOT NULL, mr_date DATE NOT NULL, branch_id INTEGER, party_type TEXT NOT NULL, party_name TEXT NOT NULL, bilty_id INTEGER, bilty_lr_no TEXT, bill_id INTEGER, bill_no TEXT, amount NUMERIC NOT NULL, payment_mode TEXT DEFAULT 'Cash', is_advance BOOLEAN DEFAULT FALSE, remarks TEXT, created_by TEXT, created_at TIMESTAMP DEFAULT NOW(), updated_at TIMESTAMP DEFAULT NOW())`,
     `CREATE TABLE IF NOT EXISTS party_ledger (id SERIAL PRIMARY KEY, party_code TEXT NOT NULL, branch_id INTEGER, transaction_date DATE, transaction_type TEXT, reference_no TEXT, debit NUMERIC DEFAULT 0, credit NUMERIC DEFAULT 0, balance NUMERIC DEFAULT 0, remarks TEXT, created_at TIMESTAMP DEFAULT NOW())`,
     `CREATE TABLE IF NOT EXISTS expenses (id SERIAL PRIMARY KEY, expense_date DATE, branch_id INTEGER, category TEXT, description TEXT, amount NUMERIC, payment_mode TEXT, bill_no TEXT, approved_by TEXT, created_at TIMESTAMP DEFAULT NOW())`,
@@ -904,6 +906,11 @@ async function runMigrations() {
   await addColumnIfNotExists('bill_book', 'branch_code', 'TEXT');
   await addColumnIfNotExists('bill_book', 'customer_id', 'INTEGER');
   await addColumnIfNotExists('bill_book', 'lr_nos', 'TEXT');
+  await addColumnIfNotExists('bill_book', 'is_deleted', 'BOOLEAN NOT NULL DEFAULT FALSE');
+  await addColumnIfNotExists('bill_book', 'deleted_at', 'TIMESTAMPTZ');
+  await addColumnIfNotExists('ca_sheet_exports', 'snapshot', "JSONB NOT NULL DEFAULT '[]'::jsonb");
+  await addColumnIfNotExists('bill_items', 'is_deleted', 'BOOLEAN NOT NULL DEFAULT FALSE');
+  await addColumnIfNotExists('bill_items', 'deleted_at', 'TIMESTAMPTZ');
   await addColumnIfNotExists('bill_items', 'packages', 'INTEGER DEFAULT 0');
   await addColumnIfNotExists('bill_items', 'freight', 'NUMERIC DEFAULT 0');
   await addColumnIfNotExists('bill_items', 'trip_date', 'TEXT');
@@ -3374,6 +3381,324 @@ app.delete('/api/parties/:id', authMiddleware, requireManualDeleteConfirmation, 
   }
 });
 
+function caMonthRange(monthKey) {
+  const match = String(monthKey || '').match(/^(\d{4})-(\d{2})$/);
+  if (!match) return null;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  if (month < 1 || month > 12) return null;
+  return {
+    monthKey: `${match[1]}-${match[2]}`,
+    startDate: `${match[1]}-${match[2]}-01`,
+    endDate: new Date(Date.UTC(year, month, 0)).toISOString().slice(0, 10)
+  };
+}
+
+function caCityFromAddress(address) {
+  const parts = String(address || '')
+    .split(/[,\n]/)
+    .map(part => part.replace(/\bGST\s*:\s*[A-Z0-9]+\b/gi, '').trim())
+    .filter(Boolean);
+  for (let index = parts.length - 1; index >= 0; index -= 1) {
+    const city = parts[index]
+      .replace(/\b\d{6}\b/g, '')
+      .replace(/\b(india|maharashtra|gujarat|rajasthan)\b/gi, '')
+      .trim()
+      .replace(/^[\s-]+|[\s-]+$/g, '');
+    if (city && !/^\d+$/.test(city)) return city;
+  }
+  return '';
+}
+
+function caPartyLabel(name, address, fallback) {
+  const source = String(name || '').trim()
+    ? String(name).trim()
+    : String(fallback || '').split(/\r?\n/)[0].split(',')[0].trim();
+  const normalizedName = source.replace(/\bGST\s*:\s*[A-Z0-9]+\b/gi, '').trim().toUpperCase();
+  if (!normalizedName) return '';
+  const city = caCityFromAddress(address) || caCityFromAddress(fallback);
+  return city ? `${normalizedName} - ${city}` : normalizedName;
+}
+
+function caBranchLabel(value) {
+  const branch = String(value || '').trim();
+  const normalized = branch.toLowerCase().replace(/[^a-z0-9]/g, '');
+  if (normalized.includes('ahmedabad') || normalized === 'ahm' || normalized === 'ahmd') return 'AHMEDABAD';
+  if (normalized.includes('pune') || normalized === 'pun' || normalized === 'admin' || normalized === 'punadmin') return 'PUNE';
+  return branch.toUpperCase();
+}
+
+function caAmount(value) {
+  const parsed = typeof value === 'number'
+    ? value
+    : Number.parseFloat(String(value ?? '').replace(/,/g, '').replace(/[^\d.-]/g, ''));
+  return Number.isFinite(parsed) ? parsed : 0;
+}
+
+function validCaGstin(value) {
+  const gstin = String(value || '').trim().toUpperCase();
+  if (!/^(0[1-9]|[1-3][0-9]|97)[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(gstin)) return false;
+  const alphabet = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+  let factor = 2;
+  let sum = 0;
+  for (let index = 13; index >= 0; index -= 1) {
+    const product = alphabet.indexOf(gstin[index]) * factor;
+    sum += Math.floor(product / 36) + (product % 36);
+    factor = factor === 2 ? 1 : 2;
+  }
+  const checksum = alphabet[(36 - (sum % 36)) % 36];
+  return gstin[14] === checksum;
+}
+
+async function loadCaMonthBills(queryable, range, forUpdate = false) {
+  const result = await queryable.query(
+    `SELECT b.*, COALESCE(br.branch_name, b.branch_code, '') AS ca_branch_name,
+       linked.bilty_no, COALESCE(linked.consignment_rows, '[]'::json) AS consignment_rows,
+       COALESCE(direct_c.lr_no, '') AS direct_lr_no,
+       direct_c.consignor_name AS direct_consignor_name,
+       direct_c.consignor_address AS direct_consignor_address,
+       direct_c.consignee_name AS direct_consignee_name,
+       direct_c.consignee_address AS direct_consignee_address
+     FROM bill_book b
+     LEFT JOIN branches br ON br.id = b.branch_id
+     LEFT JOIN consignments direct_c ON direct_c.id = b.bilty_id
+     LEFT JOIN LATERAL (
+       SELECT STRING_AGG(DISTINCT linked_lr.lr_no, ', ' ORDER BY linked_lr.lr_no) AS bilty_no,
+         JSON_AGG(JSON_BUILD_OBJECT(
+           'lr_no', linked_lr.lr_no,
+           'consignor_name', linked_lr.consignor_name,
+           'consignor_address', linked_lr.consignor_address,
+           'consignee_name', linked_lr.consignee_name,
+           'consignee_address', linked_lr.consignee_address
+         ) ORDER BY linked_lr.sort_id) AS consignment_rows
+       FROM (
+         SELECT DISTINCT ON (c.lr_no) c.lr_no, c.consignor_name, c.consignor_address,
+           c.consignee_name, c.consignee_address, bi.id AS sort_id
+         FROM bill_items bi
+         JOIN consignments c ON c.lr_no = bi.lr_no AND COALESCE(c.is_deleted, FALSE) = FALSE
+         WHERE bi.bill_id = b.id AND COALESCE(bi.is_deleted, FALSE) = FALSE
+         ORDER BY c.lr_no, bi.id
+       ) linked_lr
+     ) linked ON TRUE
+     WHERE b.bill_date >= $1::DATE AND b.bill_date <= $2::DATE
+       AND COALESCE(b.is_deleted, FALSE) = FALSE
+     ORDER BY b.bill_date ASC, b.id ASC${forUpdate ? ' FOR UPDATE OF b' : ''}`,
+    [range.startDate, range.endDate]
+  );
+  return result.rows.map(bill => {
+    const consignments = Array.isArray(bill.consignment_rows) ? bill.consignment_rows : [];
+    const consignorLabel = bill.consignor_name
+      ? caPartyLabel(bill.consignor_name, consignments[0]?.consignor_address || bill.direct_consignor_address, bill.from_name)
+      : [...new Set(consignments.map(row => caPartyLabel(row.consignor_name, row.consignor_address, bill.from_name)).filter(Boolean))].join(', ')
+        || caPartyLabel(bill.direct_consignor_name, bill.direct_consignor_address, bill.from_name);
+    const consigneeLabel = bill.consignee_name
+      ? caPartyLabel(bill.consignee_name, consignments[0]?.consignee_address || bill.direct_consignee_address, bill.to_name)
+      : [...new Set(consignments.map(row => caPartyLabel(row.consignee_name, row.consignee_address, bill.to_name)).filter(Boolean))].join(', ')
+        || caPartyLabel(bill.direct_consignee_name, bill.direct_consignee_address, bill.to_name);
+    const grandTotal = caAmount(bill.grand_total) || caAmount(bill.total_amount);
+    const taxableAmount = caAmount(bill.trip_subtotal)
+      || caAmount(bill.amount)
+      || Math.max(grandTotal - caAmount(bill.gst_amount), 0);
+    return {
+      id: bill.id,
+      bill_no: String(bill.bill_no || '').trim(),
+      bill_date: bill.bill_date,
+      branch: caBranchLabel(bill.ca_branch_name),
+      party_name: bill.party_name || '',
+      party_gst: String(bill.party_gst || '').replace(/^GST\s*:\s*/i, '').replace(/\s/g, '').toUpperCase(),
+      po_no: bill.po_no || '',
+      vehicle_no: bill.vehicle_no || '',
+      bilty_no: bill.bilty_no || bill.lr_nos || bill.direct_lr_no || '',
+      consignor_label: consignorLabel,
+      consignee_label: consigneeLabel,
+      taxable_amount: taxableAmount,
+      grand_total: grandTotal,
+      advance_received: caAmount(bill.advance_received)
+    };
+  });
+}
+
+async function findCaDuplicateBillNos(queryable, bills) {
+  const numbers = [...new Set(bills.map(bill => bill.bill_no.toUpperCase()).filter(Boolean))];
+  if (!numbers.length) return new Set();
+  const result = await queryable.query(
+    `SELECT UPPER(TRIM(bill_no)) AS normalized_bill_no
+     FROM bill_book
+     WHERE COALESCE(is_deleted, FALSE) = FALSE AND UPPER(TRIM(bill_no)) = ANY($1::TEXT[])
+     GROUP BY UPPER(TRIM(bill_no)) HAVING COUNT(*) > 1`,
+    [numbers]
+  );
+  return new Set(result.rows.map(row => row.normalized_bill_no));
+}
+
+function getCaSheetIssues(bills, duplicateBillNos = new Set()) {
+  const counts = new Map();
+  for (const bill of bills) {
+    const normalized = bill.bill_no.toUpperCase();
+    if (normalized) counts.set(normalized, (counts.get(normalized) || 0) + 1);
+  }
+  const issues = [];
+  for (const bill of bills) {
+    const billNo = bill.bill_no || '(Bill No. missing)';
+    if (!bill.bill_no) issues.push({ bill_no: billNo, field: 'Bill No.', message: 'Bill No. khali hai' });
+    if (bill.bill_no && (counts.get(bill.bill_no.toUpperCase()) > 1 || duplicateBillNos.has(bill.bill_no.toUpperCase()))) {
+      issues.push({ bill_no: billNo, field: 'Bill No.', message: 'Duplicate Bill No.' });
+    }
+    if (!String(bill.vehicle_no || '').trim()) issues.push({ bill_no: billNo, field: 'Vehicle No.', message: 'Vehicle No. khali hai' });
+    if (!String(bill.bilty_no || '').trim()) issues.push({ bill_no: billNo, field: 'Bilty No. (LR No.)', message: 'Bilty No. khali hai' });
+    if (!validCaGstin(bill.party_gst)) issues.push({ bill_no: billNo, field: 'Bill To Party GST No.', message: 'GST No. khali ya galat hai' });
+  }
+  return issues;
+}
+
+function requireCaAdmin(req, res) {
+  if (String(req.user?.role || '').toLowerCase() !== 'admin') {
+    res.status(403).json({ error: 'Only admins can generate Bills for CA.' });
+    return false;
+  }
+  return true;
+}
+
+app.get('/api/ca-sheets/:month', authMiddleware, async (req, res) => {
+  if (!requireCaAdmin(req, res)) return;
+  const range = caMonthRange(req.params.month);
+  if (!range) return res.status(400).json({ error: 'Month must be in YYYY-MM format.' });
+  try {
+    const [allBills, exportRows, exportSummary] = await Promise.all([
+      loadCaMonthBills(pool, range),
+      pool.query(
+        `SELECT bill_id, normalized_bill_no FROM ca_sheet_export_bills WHERE month_key = $1`,
+        [range.monthKey]
+      ),
+      pool.query(
+        `SELECT COUNT(*)::int AS generated_count, MAX(generated_at) AS last_generated_at
+         FROM ca_sheet_exports WHERE month_key = $1`,
+        [range.monthKey]
+      )
+    ]);
+    const lockedBillIds = new Set(exportRows.rows.map(row => String(row.bill_id)));
+    const bills = allBills.filter(bill => !lockedBillIds.has(String(bill.id)));
+    const duplicateBillNos = await findCaDuplicateBillNos(pool, allBills);
+    const pendingNumbers = bills.map(bill => bill.bill_no.toUpperCase()).filter(Boolean);
+    const globalLocks = pendingNumbers.length
+      ? await pool.query(
+        `SELECT normalized_bill_no FROM ca_sheet_export_bills WHERE normalized_bill_no = ANY($1::TEXT[])`,
+        [pendingNumbers]
+      )
+      : { rows: [] };
+    const lockedNumbers = new Set(globalLocks.rows.map(row => row.normalized_bill_no));
+    const issues = getCaSheetIssues(allBills, duplicateBillNos)
+      .filter(issue => bills.some(bill => bill.bill_no === issue.bill_no || (!bill.bill_no && issue.bill_no === '(Bill No. missing)')))
+    for (const bill of bills) {
+      if (lockedNumbers.has(bill.bill_no.toUpperCase())) {
+        issues.push({ bill_no: bill.bill_no, field: 'Bill No.', message: 'Ye Bill pehle se add hai' });
+      }
+    }
+    res.json({
+      month: range.monthKey,
+      start_date: range.startDate,
+      end_date: range.endDate,
+      bills,
+      issues,
+      generated_count: exportSummary.rows[0]?.generated_count || 0,
+      last_generated_at: exportSummary.rows[0]?.last_generated_at || null,
+      exported_count: lockedBillIds.size,
+      can_generate: bills.length > 0 && issues.length === 0
+    });
+  } catch (error) {
+    console.error('GET /api/ca-sheets/:month error:', error.message);
+    res.status(500).json({ error: 'Unable to load the CA sheet preview.' });
+  }
+});
+
+app.get('/api/ca-sheets/:month/latest', authMiddleware, async (req, res) => {
+  if (!requireCaAdmin(req, res)) return;
+  const range = caMonthRange(req.params.month);
+  if (!range) return res.status(400).json({ error: 'Month must be in YYYY-MM format.' });
+  try {
+    const result = await pool.query(
+      `SELECT id, generated_at, snapshot FROM ca_sheet_exports
+       WHERE month_key = $1 ORDER BY generated_at DESC, id DESC LIMIT 1`,
+      [range.monthKey]
+    );
+    if (!result.rows[0]) return res.status(404).json({ error: 'Is mahine ki koi generated sheet nahi mili.' });
+    res.json({
+      month: range.monthKey,
+      export_id: result.rows[0].id,
+      generated_at: result.rows[0].generated_at,
+      bills: result.rows[0].snapshot
+    });
+  } catch (error) {
+    console.error('GET /api/ca-sheets/:month/latest error:', error.message);
+    res.status(500).json({ error: 'Unable to load the last generated CA sheet.' });
+  }
+});
+
+app.post('/api/ca-sheets/:month/generate', authMiddleware, async (req, res) => {
+  if (!requireCaAdmin(req, res)) return;
+  const range = caMonthRange(req.params.month);
+  if (!range) return res.status(400).json({ error: 'Month must be in YYYY-MM format.' });
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', ['ca-sheet-bill-locks']);
+    const allBills = await loadCaMonthBills(client, range, true);
+    const lockedResult = await client.query(
+      `SELECT bill_id, normalized_bill_no FROM ca_sheet_export_bills WHERE month_key = $1`,
+      [range.monthKey]
+    );
+    const lockedBillIds = new Set(lockedResult.rows.map(row => String(row.bill_id)));
+    const bills = allBills.filter(bill => !lockedBillIds.has(String(bill.id)));
+    const duplicateBillNos = await findCaDuplicateBillNos(client, allBills);
+    const issues = getCaSheetIssues(allBills, duplicateBillNos)
+      .filter(issue => bills.some(bill => bill.bill_no === issue.bill_no || (!bill.bill_no && issue.bill_no === '(Bill No. missing)')));
+    if (issues.length) {
+      await client.query('ROLLBACK');
+      return res.status(409).json({ error: 'Sheet generate karne se pehle in errors ko theek karein.', issues });
+    }
+    if (!bills.length) {
+      await client.query('ROLLBACK');
+      return res.status(409).json({ error: 'Is mahine ke saare bills pehle hi CA sheet me bheje ja chuke hain.' });
+    }
+
+    const exportedNumbers = await client.query(
+      `SELECT normalized_bill_no FROM ca_sheet_export_bills WHERE normalized_bill_no = ANY($1::TEXT[])`,
+      [bills.map(bill => bill.bill_no.toUpperCase())]
+    );
+    if (exportedNumbers.rows.length) {
+      const duplicates = new Set(exportedNumbers.rows.map(row => row.normalized_bill_no));
+      const duplicateIssues = bills
+        .filter(bill => duplicates.has(bill.bill_no.toUpperCase()))
+        .map(bill => ({ bill_no: bill.bill_no, field: 'Bill No.', message: 'Ye Bill pehle se add hai' }));
+      await client.query('ROLLBACK');
+      return res.status(409).json({ error: 'Ye Bill pehle se add hai', issues: duplicateIssues });
+    }
+
+    const exportResult = await client.query(
+      `INSERT INTO ca_sheet_exports (month_key, generated_by, snapshot)
+       VALUES ($1, $2, $3::JSONB) RETURNING id, generated_at`,
+      [range.monthKey, req.user.username || null, JSON.stringify(bills)]
+    );
+    const exportId = exportResult.rows[0].id;
+    for (const bill of bills) {
+      await client.query(
+        `INSERT INTO ca_sheet_export_bills (bill_id, normalized_bill_no, export_id, month_key, bill_no)
+         VALUES ($1, $2, $3, $4, $5)`,
+        [bill.id, bill.bill_no.toUpperCase(), exportId, range.monthKey, bill.bill_no]
+      );
+    }
+    await client.query('COMMIT');
+    res.json({ success: true, month: range.monthKey, generated_at: exportResult.rows[0].generated_at, bills });
+  } catch (error) {
+    await client.query('ROLLBACK').catch(rollbackError => console.error('CA sheet transaction rollback failed:', rollbackError.message));
+    console.error('POST /api/ca-sheets/:month/generate error:', error.message);
+    if (error.code === '23505') return res.status(409).json({ error: 'Ye Bill pehle se add hai' });
+    res.status(500).json({ error: 'Unable to generate the CA sheet.' });
+  } finally {
+    client.release();
+  }
+});
+
 app.get(['/api/bills', '/api/bill-list'], authMiddleware, async (req, res) => {
   try {
     const isAdmin = req.user.role === 'admin';
@@ -3916,6 +4241,11 @@ app.put('/api/bills/:id', authMiddleware, validateBill, checkBillValidation, asy
       await client.query('ROLLBACK');
       return res.status(404).json({ error: 'Bill not found' });
     }
+    const caLock = await client.query('SELECT 1 FROM ca_sheet_export_bills WHERE bill_id = $1', [existing.rows[0].id]);
+    if (caLock.rows.length) {
+      await client.query('ROLLBACK');
+      return res.status(409).json({ error: 'This bill is already locked in a CA sheet and cannot be changed.' });
+    }
     const bill = Object.fromEntries(Object.entries(req.body).filter(([key]) => billFields.includes(key) && key !== 'created_by'));
     delete bill.branch_id;
     const fields = Object.keys(bill);
@@ -3939,6 +4269,7 @@ app.put('/api/bills/:id', authMiddleware, validateBill, checkBillValidation, asy
 });
 
 app.delete('/api/bills/:id', authMiddleware, requireManualDeleteConfirmation, async (req, res) => {
+  const client = await pool.connect();
   try {
     const branchId = req.user.role === 'admin'
       ? await resolveAdminBranchId(req, res)
@@ -3947,13 +4278,30 @@ app.delete('/api/bills/:id', authMiddleware, requireManualDeleteConfirmation, as
     if (branchId === 0) return res.status(403).json({ error: 'Your account is not assigned to a branch.' });
     const branchCondition = branchId === null ? '' : ' AND branch_id = $2';
     const params = branchId === null ? [req.params.id] : [req.params.id, branchId];
-    const result = await pool.query(
-      `UPDATE bill_book SET is_deleted = TRUE, deleted_at = NOW() WHERE id = $1 AND COALESCE(is_deleted, FALSE) = FALSE${branchCondition} RETURNING id`,
+    await client.query('BEGIN');
+    const existing = await client.query(
+      `SELECT id FROM bill_book WHERE id = $1 AND COALESCE(is_deleted, FALSE) = FALSE${branchCondition} FOR UPDATE`,
       params
     );
-    if (result.rows.length === 0) return res.status(404).json({ error: 'Bill not found' });
-    res.json({ success: true, id: result.rows[0].id });
-  } catch (err) { res.status(500).json({ error: err.message }); }
+    if (!existing.rows[0]) {
+      await client.query('ROLLBACK');
+      return res.status(404).json({ error: 'Bill not found' });
+    }
+    const caLock = await client.query('SELECT 1 FROM ca_sheet_export_bills WHERE bill_id = $1', [existing.rows[0].id]);
+    if (caLock.rows.length) {
+      await client.query('ROLLBACK');
+      return res.status(409).json({ error: 'This bill is already locked in a CA sheet and cannot be deleted.' });
+    }
+    await client.query(
+      'UPDATE bill_book SET is_deleted = TRUE, deleted_at = NOW() WHERE id = $1',
+      [existing.rows[0].id]
+    );
+    await client.query('COMMIT');
+    res.json({ success: true, id: existing.rows[0].id });
+  } catch (err) {
+    await client.query('ROLLBACK').catch(rollbackError => console.error('Bill deletion rollback failed:', rollbackError.message));
+    res.status(500).json({ error: err.message });
+  } finally { client.release(); }
 });
 
 // ==========================================

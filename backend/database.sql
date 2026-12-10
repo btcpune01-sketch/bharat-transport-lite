@@ -386,6 +386,24 @@ CREATE TABLE IF NOT EXISTS bill_items (
     deleted_at TIMESTAMPTZ
 );
 
+-- A bill is locked once it has been included in a CA Excel export.
+CREATE TABLE IF NOT EXISTS ca_sheet_exports (
+    id SERIAL PRIMARY KEY,
+    month_key TEXT NOT NULL,
+    generated_by TEXT,
+    generated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    snapshot JSONB NOT NULL DEFAULT '[]'::jsonb
+);
+
+CREATE TABLE IF NOT EXISTS ca_sheet_export_bills (
+    bill_id INTEGER PRIMARY KEY REFERENCES bill_book(id) ON DELETE RESTRICT,
+    normalized_bill_no TEXT NOT NULL UNIQUE,
+    export_id INTEGER NOT NULL REFERENCES ca_sheet_exports(id) ON DELETE RESTRICT,
+    month_key TEXT NOT NULL,
+    bill_no TEXT NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
 -- 13. BILL PAYMENTS
 CREATE TABLE IF NOT EXISTS bill_payments (
     id SERIAL PRIMARY KEY,
