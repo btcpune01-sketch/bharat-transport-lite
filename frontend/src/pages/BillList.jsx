@@ -3,7 +3,7 @@ import { Link, useNavigate } from 'react-router-dom'
 import api from '../api'
 import { formatDate } from '../utils/dateFormatter'
 import { useAuth } from '../AuthContext'
-import { canDeleteRecords, confirmRecordDeletion, recordDeletionHeaders } from '../utils/recordDeletion'
+import { canDeleteRecords, recordDeletionHeaders } from '../utils/recordDeletion'
 
 function normalizeBranch(v) {
   return String(v || '').trim().toLowerCase().replace(/[^a-z0-9]/g, '')
@@ -70,6 +70,8 @@ export default function BillList({ branchMode = false, branchCode }) {
   const [hasMore, setHasMore] = useState(false)
   const [billToClear, setBillToClear] = useState(null)
   const [clearingBill, setClearingBill] = useState(false)
+  const [billToDelete, setBillToDelete] = useState(null)
+  const [deletingBill, setDeletingBill] = useState(false)
   const [clearForm, setClearForm] = useState({
     payment_date: new Date().toISOString().slice(0, 10),
     payment_mode: 'Cash',
@@ -164,13 +166,17 @@ export default function BillList({ branchMode = false, branchCode }) {
   }, [search, loadBills])
 
   const deleteBill = async (bill) => {
-    if (!confirmRecordDeletion()) return
+    if (deletingBill) return
+    setDeletingBill(true)
     try {
       await api.delete(`/bills/${bill.id}`, { headers: recordDeletionHeaders })
       setBills(current => current.filter(item => item.id !== bill.id))
       setTotalBills((current) => Math.max(0, current - 1))
+      setBillToDelete(null)
     } catch (err) {
       window.alert(err.response?.data?.error || 'Unable to delete this bill.')
+    } finally {
+      setDeletingBill(false)
     }
   }
 
@@ -238,7 +244,8 @@ export default function BillList({ branchMode = false, branchCode }) {
         <input type="text" placeholder="Search all bills by Bill No or Party Name..." value={search} onChange={(e) => setSearch(e.target.value)} className="w-full px-4 py-3 mb-4 border rounded-lg shadow-sm" />
         {!loading && !loadError && <p className="mb-3 text-sm text-slate-600">Showing {bills.length} of {totalBills} bills</p>}
         <div className="bg-white rounded-lg shadow overflow-hidden">
-          <table className="w-full">
+          <div className="overflow-x-auto">
+          <table className="w-full min-w-[1080px]">
             <thead className="bg-gray-100">
               <tr>
                 <th className="px-4 py-3 text-left text-sm font-semibold">Bill No</th>
@@ -246,7 +253,7 @@ export default function BillList({ branchMode = false, branchCode }) {
                 <th className="px-4 py-3 text-left text-sm font-semibold">Party</th>
                 <th className="px-4 py-3 text-right text-sm font-semibold">Grand Total</th>
                 <th className="px-4 py-3 text-right text-sm font-semibold">Balance</th>
-                <th className="px-4 py-3 text-center text-sm font-semibold">Action</th>
+                <th className="w-[286px] min-w-[286px] px-4 py-3 text-center text-sm font-semibold">Action</th>
               </tr>
             </thead>
             <tbody>
@@ -265,18 +272,19 @@ export default function BillList({ branchMode = false, branchCode }) {
                   <td className="px-4 py-3 text-sm" style={{ wordBreak: 'break-word', whiteSpace: 'normal' }}>{bill.party_name || 'N/A'}</td>
                   <td className="px-4 py-3 text-right font-medium">₹{Number(bill.grand_total || 0).toLocaleString('en-IN')}</td>
                   <td className="px-4 py-3 text-right font-medium text-red-600">₹{Number(bill.net_balance || bill.balance_due || 0).toLocaleString('en-IN')}</td>
-                  <td className="px-4 py-3 text-center">
-                    <button type="button" onClick={() => handleEdit(bill)} className="ml-2 bg-amber-600 text-white px-3 py-1.5 rounded-lg hover:bg-amber-700 text-sm font-medium inline-block">Edit</button>
-                    <Link to={branchMode ? `/branch/${encodeURIComponent(branchCode)}/bill-print/${bill.id}` : `/bill-print/${bill.id}`} className="ml-2 bg-blue-600 text-white px-3 py-1.5 rounded-lg hover:bg-blue-700 text-sm font-medium inline-block">Print</Link>
-                    {Number(bill.net_balance ?? bill.balance_due ?? bill.grand_total ?? 0) > 0 && (
-                      <button type="button" onClick={() => openBillClear(bill)} className="ml-2 inline-block rounded-lg bg-emerald-700 px-3 py-1.5 text-sm font-medium text-white hover:bg-emerald-800">Clear</button>
-                    )}
-                    {canDelete && <button type="button" onClick={() => deleteBill(bill)} className="ml-2 bg-red-600 text-white px-3 py-1.5 rounded-lg hover:bg-red-700 text-sm font-medium">Delete</button>}
+                  <td className="w-[286px] min-w-[286px] px-3 py-3">
+                    <div className={`grid grid-cols-2 gap-[6px] ${canDelete ? 'md:grid-cols-4' : 'md:grid-cols-3'}`}>
+                      <button type="button" onClick={() => handleEdit(bill)} className="h-8 whitespace-nowrap rounded-lg bg-amber-600 px-2 text-[13px] font-bold text-white hover:bg-amber-700">Edit</button>
+                      <Link to={branchMode ? `/branch/${encodeURIComponent(branchCode)}/bill-print/${bill.id}` : `/bill-print/${bill.id}`} className="flex h-8 items-center justify-center whitespace-nowrap rounded-lg bg-blue-600 px-2 text-[13px] font-bold text-white hover:bg-blue-700">Print</Link>
+                      <button type="button" disabled={Number(bill.net_balance ?? bill.balance_due ?? bill.grand_total ?? 0) <= 0} onClick={() => openBillClear(bill)} className="h-8 whitespace-nowrap rounded-lg bg-emerald-700 px-2 text-[13px] font-bold text-white hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-50">Clear</button>
+                      {canDelete && <button type="button" onClick={() => setBillToDelete(bill)} className="h-8 whitespace-nowrap rounded-lg bg-red-600 px-2 text-[13px] font-bold text-white hover:bg-red-700">Delete</button>}
+                    </div>
                   </td>
                 </tr>
               ))}
             </tbody>
           </table>
+          </div>
         </div>
         {!loading && !loadError && hasMore && (
           <div className="mt-4 text-center">
@@ -309,6 +317,19 @@ export default function BillList({ branchMode = false, branchCode }) {
                 <button type="submit" disabled={clearingBill} className="rounded-md bg-emerald-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{clearingBill ? 'Saving…' : 'Confirm'}</button>
               </div>
             </form>
+          </div>
+        )}
+        {billToDelete && (
+          <div role="dialog" aria-modal="true" aria-labelledby="bill-delete-title" className="fixed inset-0 z-[90] flex items-center justify-center bg-slate-900/50 p-4">
+            <section className="w-full max-w-sm rounded-xl bg-white p-5 shadow-xl">
+              <h2 id="bill-delete-title" className="text-lg font-bold text-slate-900">Bill Delete</h2>
+              <p className="mt-2 text-sm text-slate-700">Kya aap is Bill ko pakka Delete karna chahte ho?</p>
+              <p className="mt-1 text-sm font-semibold text-slate-500">{billToDelete.bill_no || billToDelete.id}</p>
+              <div className="mt-5 flex justify-end gap-2">
+                <button type="button" disabled={deletingBill} onClick={() => setBillToDelete(null)} className="h-8 rounded-md border border-slate-300 px-4 text-[13px] font-bold text-slate-700 disabled:opacity-50">NAHI</button>
+                <button type="button" disabled={deletingBill} onClick={() => deleteBill(billToDelete)} className="h-8 rounded-md bg-red-600 px-4 text-[13px] font-bold text-white disabled:opacity-50">{deletingBill ? 'Deleting…' : 'HAAN'}</button>
+              </div>
+            </section>
           </div>
         )}
       </main>

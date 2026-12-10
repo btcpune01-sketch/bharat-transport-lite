@@ -420,6 +420,10 @@ async function runMigrations() {
   await pool.query(`
     CREATE INDEX IF NOT EXISTS consignments_branch_lr_number_idx ON consignments (branch_id, LOWER(lr_no));
     CREATE INDEX IF NOT EXISTS bill_book_branch_bill_number_idx ON bill_book (branch_id, LOWER(bill_no));
+    CREATE INDEX IF NOT EXISTS bill_book_ca_date_idx
+      ON bill_book (bill_date, id);
+    CREATE INDEX IF NOT EXISTS bill_book_ca_bill_no_idx
+      ON bill_book (UPPER(TRIM(bill_no)));
     CREATE INDEX IF NOT EXISTS document_series_branch_type_idx ON document_series (branch_id, series_type);
     CREATE UNIQUE INDEX IF NOT EXISTS document_series_one_active_branch_type_idx
       ON document_series (branch_id, series_type) WHERE is_active = TRUE
@@ -3435,8 +3439,12 @@ function caAmount(value) {
   return Number.isFinite(parsed) ? parsed : 0;
 }
 
+function normalizeCaGstin(value) {
+  return String(value || '').trim().replace(/^GST\s*:\s*/i, '').replace(/\s/g, '').toUpperCase();
+}
+
 function validCaGstin(value) {
-  const gstin = String(value || '').trim().toUpperCase();
+  const gstin = normalizeCaGstin(value);
   if (!/^(0[1-9]|[1-3][0-9]|97)[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(gstin)) return false;
   const alphabet = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ';
   let factor = 2;
@@ -3450,9 +3458,33 @@ function validCaGstin(value) {
   return gstin[14] === checksum;
 }
 
-async function loadCaMonthBills(queryable, range, forUpdate = false) {
+async function loadCaMonthBills(queryable, range, forUpdate = false, page = null) {
+  const values = [range.startDate, range.endDate];
+  let pendingFilter = '';
+  let pageCte = '';
+  let pageFilter = '';
+  let pageLimit = '';
+  if (page) {
+    values.push(range.monthKey);
+    pendingFilter = `AND NOT EXISTS (
+      SELECT 1 FROM ca_sheet_export_bills locked
+      WHERE locked.bill_id = b.id AND locked.month_key = $3
+    )`;
+    pageCte = `WITH page_bill_ids AS (
+      SELECT DISTINCT ON (COALESCE(NULLIF(UPPER(TRIM(b.bill_no)), ''), 'ID:' || b.id::TEXT)) b.id
+      FROM bill_book b
+      WHERE b.bill_date >= $1::DATE AND b.bill_date <= $2::DATE
+        AND COALESCE(b.is_deleted, FALSE) = FALSE
+        ${pendingFilter}
+      ORDER BY COALESCE(NULLIF(UPPER(TRIM(b.bill_no)), ''), 'ID:' || b.id::TEXT), b.bill_date ASC, b.id ASC
+    )`;
+    pageFilter = 'AND b.id IN (SELECT id FROM page_bill_ids)';
+    values.push(page.limit, page.offset);
+    pageLimit = `LIMIT $${values.length - 1} OFFSET $${values.length}`;
+  }
   const result = await queryable.query(
-    `SELECT b.*, COALESCE(br.branch_name, b.branch_code, '') AS ca_branch_name,
+    `${pageCte}
+     SELECT b.*, COALESCE(br.branch_name, b.branch_code, '') AS ca_branch_name,
        linked.bilty_no, COALESCE(linked.consignment_rows, '[]'::json) AS consignment_rows,
        COALESCE(direct_c.lr_no, '') AS direct_lr_no,
        direct_c.consignor_name AS direct_consignor_name,
@@ -3482,8 +3514,10 @@ async function loadCaMonthBills(queryable, range, forUpdate = false) {
      ) linked ON TRUE
      WHERE b.bill_date >= $1::DATE AND b.bill_date <= $2::DATE
        AND COALESCE(b.is_deleted, FALSE) = FALSE
-     ORDER BY b.bill_date ASC, b.id ASC${forUpdate ? ' FOR UPDATE OF b' : ''}`,
-    [range.startDate, range.endDate]
+       ${pendingFilter}
+       ${pageFilter}
+     ORDER BY b.bill_date ASC, b.id ASC ${pageLimit}${forUpdate ? ' FOR UPDATE OF b' : ''}`,
+    values
   );
   return result.rows.map(bill => {
     const consignments = Array.isArray(bill.consignment_rows) ? bill.consignment_rows : [];
@@ -3504,8 +3538,8 @@ async function loadCaMonthBills(queryable, range, forUpdate = false) {
       bill_no: String(bill.bill_no || '').trim(),
       bill_date: bill.bill_date,
       branch: caBranchLabel(bill.ca_branch_name),
-      party_name: bill.party_name || '',
-      party_gst: String(bill.party_gst || '').replace(/^GST\s*:\s*/i, '').replace(/\s/g, '').toUpperCase(),
+      party_name: String(bill.party_name || '').trim().toUpperCase(),
+      party_gst: normalizeCaGstin(bill.party_gst),
       po_no: bill.po_no || '',
       vehicle_no: bill.vehicle_no || '',
       bilty_no: bill.bilty_no || bill.lr_nos || bill.direct_lr_no || '',
@@ -3518,8 +3552,40 @@ async function loadCaMonthBills(queryable, range, forUpdate = false) {
   });
 }
 
+async function loadCaMonthValidationBills(queryable, range) {
+  const result = await queryable.query(
+    `SELECT b.id, b.bill_no, b.vehicle_no, b.party_gst,
+       COALESCE(NULLIF(linked.bilty_no, ''), NULLIF(TRIM(b.lr_nos), ''), direct_c.lr_no, '') AS bilty_no
+     FROM bill_book b
+     LEFT JOIN consignments direct_c ON direct_c.id = b.bilty_id
+     LEFT JOIN LATERAL (
+       SELECT STRING_AGG(DISTINCT linked_lr.lr_no, ', ' ORDER BY linked_lr.lr_no) AS bilty_no
+       FROM (
+         SELECT DISTINCT ON (c.lr_no) c.lr_no
+         FROM bill_items bi
+         JOIN consignments c ON c.lr_no = bi.lr_no AND COALESCE(c.is_deleted, FALSE) = FALSE
+         WHERE bi.bill_id = b.id AND COALESCE(bi.is_deleted, FALSE) = FALSE
+         ORDER BY c.lr_no, bi.id
+       ) linked_lr
+     ) linked ON TRUE
+     WHERE b.bill_date >= $1::DATE AND b.bill_date <= $2::DATE
+       AND COALESCE(b.is_deleted, FALSE) = FALSE
+       AND NOT EXISTS (
+         SELECT 1 FROM ca_sheet_export_bills locked
+         WHERE locked.bill_id = b.id AND locked.month_key = $3
+       )
+     ORDER BY b.bill_date ASC, b.id ASC`,
+    [range.startDate, range.endDate, range.monthKey]
+  );
+  return result.rows.map(bill => ({
+    ...bill,
+    bill_no: String(bill.bill_no || '').trim(),
+    party_gst: normalizeCaGstin(bill.party_gst)
+  }));
+}
+
 async function findCaDuplicateBillNos(queryable, bills) {
-  const numbers = [...new Set(bills.map(bill => bill.bill_no.toUpperCase()).filter(Boolean))];
+  const numbers = [...new Set(bills.map(bill => String(bill.bill_no || '').trim().toUpperCase()).filter(Boolean))];
   if (!numbers.length) return new Set();
   const result = await queryable.query(
     `SELECT UPPER(TRIM(bill_no)) AS normalized_bill_no
@@ -3534,15 +3600,16 @@ async function findCaDuplicateBillNos(queryable, bills) {
 function getCaSheetIssues(bills, duplicateBillNos = new Set()) {
   const counts = new Map();
   for (const bill of bills) {
-    const normalized = bill.bill_no.toUpperCase();
+    const normalized = String(bill.bill_no || '').trim().toUpperCase();
     if (normalized) counts.set(normalized, (counts.get(normalized) || 0) + 1);
   }
   const issues = [];
   for (const bill of bills) {
     const billNo = bill.bill_no || '(Bill No. missing)';
+    const normalizedBillNo = String(bill.bill_no || '').trim().toUpperCase();
     if (!bill.bill_no) issues.push({ bill_no: billNo, field: 'Bill No.', message: 'Bill No. khali hai' });
-    if (bill.bill_no && (counts.get(bill.bill_no.toUpperCase()) > 1 || duplicateBillNos.has(bill.bill_no.toUpperCase()))) {
-      issues.push({ bill_no: billNo, field: 'Bill No.', message: 'Duplicate Bill No.' });
+    if (bill.bill_no && (counts.get(normalizedBillNo) > 1 || duplicateBillNos.has(normalizedBillNo))) {
+      issues.push({ bill_no: billNo, field: 'Bill No.', message: 'Ye Bill pehle se add hai' });
     }
     if (!String(bill.vehicle_no || '').trim()) issues.push({ bill_no: billNo, field: 'Vehicle No.', message: 'Vehicle No. khali hai' });
     if (!String(bill.bilty_no || '').trim()) issues.push({ bill_no: billNo, field: 'Bilty No. (LR No.)', message: 'Bilty No. khali hai' });
@@ -3563,23 +3630,34 @@ app.get('/api/ca-sheets/:month', authMiddleware, async (req, res) => {
   if (!requireCaAdmin(req, res)) return;
   const range = caMonthRange(req.params.month);
   if (!range) return res.status(400).json({ error: 'Month must be in YYYY-MM format.' });
+  const requestedLimit = Number.parseInt(req.query.limit, 10);
+  const requestedOffset = Number.parseInt(req.query.offset, 10);
+  const limit = Number.isSafeInteger(requestedLimit) && requestedLimit > 0 ? Math.min(requestedLimit, 50) : 50;
+  const offset = Number.isSafeInteger(requestedOffset) && requestedOffset >= 0 ? requestedOffset : 0;
   try {
-    const [allBills, exportRows, exportSummary] = await Promise.all([
-      loadCaMonthBills(pool, range),
+    const [bills, validationBills, pendingCountResult, exportSummary] = await Promise.all([
+      loadCaMonthBills(pool, range, false, { limit, offset }),
+      loadCaMonthValidationBills(pool, range),
       pool.query(
-        `SELECT bill_id, normalized_bill_no FROM ca_sheet_export_bills WHERE month_key = $1`,
-        [range.monthKey]
+        `SELECT COUNT(DISTINCT COALESCE(NULLIF(UPPER(TRIM(b.bill_no)), ''), 'ID:' || b.id::TEXT))::int AS total
+         FROM bill_book b
+         WHERE b.bill_date >= $1::DATE AND b.bill_date <= $2::DATE
+           AND COALESCE(b.is_deleted, FALSE) = FALSE
+           AND NOT EXISTS (
+             SELECT 1 FROM ca_sheet_export_bills locked
+             WHERE locked.bill_id = b.id AND locked.month_key = $3
+           )`,
+        [range.startDate, range.endDate, range.monthKey]
       ),
       pool.query(
-        `SELECT COUNT(*)::int AS generated_count, MAX(generated_at) AS last_generated_at
+        `SELECT COUNT(*)::int AS generated_count, MAX(generated_at) AS last_generated_at,
+           (SELECT COUNT(*)::int FROM ca_sheet_export_bills WHERE month_key = $1) AS exported_count
          FROM ca_sheet_exports WHERE month_key = $1`,
         [range.monthKey]
       )
     ]);
-    const lockedBillIds = new Set(exportRows.rows.map(row => String(row.bill_id)));
-    const bills = allBills.filter(bill => !lockedBillIds.has(String(bill.id)));
-    const duplicateBillNos = await findCaDuplicateBillNos(pool, allBills);
-    const pendingNumbers = bills.map(bill => bill.bill_no.toUpperCase()).filter(Boolean);
+    const duplicateBillNos = await findCaDuplicateBillNos(pool, validationBills);
+    const pendingNumbers = validationBills.map(bill => bill.bill_no.toUpperCase()).filter(Boolean);
     const globalLocks = pendingNumbers.length
       ? await pool.query(
         `SELECT normalized_bill_no FROM ca_sheet_export_bills WHERE normalized_bill_no = ANY($1::TEXT[])`,
@@ -3587,23 +3665,30 @@ app.get('/api/ca-sheets/:month', authMiddleware, async (req, res) => {
       )
       : { rows: [] };
     const lockedNumbers = new Set(globalLocks.rows.map(row => row.normalized_bill_no));
-    const issues = getCaSheetIssues(allBills, duplicateBillNos)
-      .filter(issue => bills.some(bill => bill.bill_no === issue.bill_no || (!bill.bill_no && issue.bill_no === '(Bill No. missing)')))
-    for (const bill of bills) {
+    const issues = getCaSheetIssues(validationBills, duplicateBillNos);
+    for (const bill of validationBills) {
       if (lockedNumbers.has(bill.bill_no.toUpperCase())) {
         issues.push({ bill_no: bill.bill_no, field: 'Bill No.', message: 'Ye Bill pehle se add hai' });
       }
     }
+    const uniqueIssues = [...new Map(
+      issues.map(issue => [`${issue.bill_no}\u0000${issue.field}\u0000${issue.message}`, issue])
+    ).values()];
+    const total = Number(pendingCountResult.rows[0]?.total || 0);
     res.json({
       month: range.monthKey,
       start_date: range.startDate,
       end_date: range.endDate,
       bills,
-      issues,
+      issues: uniqueIssues,
       generated_count: exportSummary.rows[0]?.generated_count || 0,
       last_generated_at: exportSummary.rows[0]?.last_generated_at || null,
-      exported_count: lockedBillIds.size,
-      can_generate: bills.length > 0 && issues.length === 0
+      exported_count: Number(exportSummary.rows[0]?.exported_count || 0),
+      total_bills: total,
+      offset,
+      limit,
+      has_more: offset + bills.length < total,
+      can_generate: total > 0 && uniqueIssues.length === 0
     });
   } catch (error) {
     console.error('GET /api/ca-sheets/:month error:', error.message);
@@ -3813,6 +3898,11 @@ const billFields = [
   'trip_subtotal', 'gst_percent', 'invoice_no', 'invoice_date', 'amount_in_words', 'payment_mode',
   'payment_details', 'remarks', 'status', 'payment_status', 'created_by'
 ];
+function normalizeBillPartyFields(bill) {
+  if (typeof bill.party_name === 'string') bill.party_name = bill.party_name.trim().toUpperCase();
+  if (typeof bill.party_gst === 'string') bill.party_gst = normalizeCaGstin(bill.party_gst);
+  return bill;
+}
 const validateBill = [
   body('party_name').trim().notEmpty().withMessage('Party name is required'),
   body('bill_date').optional({ checkFalsy: true }).isISO8601().withMessage('Bill date must be a valid date'),
@@ -3840,7 +3930,7 @@ app.post('/api/bills', authMiddleware, validateBill, checkBillValidation, async 
   let client;
   try {
     client = await pool.connect();
-    const bill = Object.fromEntries(Object.entries(req.body).filter(([key]) => billFields.includes(key)));
+    const bill = normalizeBillPartyFields(Object.fromEntries(Object.entries(req.body).filter(([key]) => billFields.includes(key))));
     const items = Array.isArray(req.body.items) ? req.body.items : [];
     if (req.user.role !== 'admin') {
       bill.branch_id = safeUserBranchId(req);

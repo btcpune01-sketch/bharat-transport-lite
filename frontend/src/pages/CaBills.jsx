@@ -8,6 +8,23 @@ const HEADERS = [
   'From Party Name + City', 'To Party Name + City', 'Taxable Amount',
   'Bill Amount / Grand Total', 'Advance Received', 'Balance Amount'
 ]
+const CA_PREVIEW_CACHE_TTL_MS = 15_000
+const caPreviewCache = new Map()
+
+async function fetchCaPreview(month, offset) {
+  const key = `${month}:${offset}`
+  const cached = caPreviewCache.get(key)
+  if (cached && cached.expiresAt > Date.now()) return cached.data
+  const response = await api.get(`/ca-sheets/${month}`, { params: { limit: 50, offset } })
+  caPreviewCache.set(key, { data: response.data, expiresAt: Date.now() + CA_PREVIEW_CACHE_TTL_MS })
+  return response.data
+}
+
+function clearCaPreviewCache(month) {
+  for (const key of caPreviewCache.keys()) {
+    if (key.startsWith(`${month}:`)) caPreviewCache.delete(key)
+  }
+}
 
 function currentPreviousMonth() {
   const parts = new Intl.DateTimeFormat('en-CA', {
@@ -43,11 +60,11 @@ function buildWorkbook(bills, XLSX) {
       dateSerial(bill.bill_date),
       bill.bill_no || '',
       bill.branch || '',
-      bill.party_name || '',
-      String(bill.party_gst || '').replace(/^GST\s*:\s*/i, '').replace(/\s/g, ''),
+      String(bill.party_name || '').trim().toUpperCase(),
+      String(bill.party_gst || '').trim().replace(/^GST\s*:\s*/i, '').replace(/\s/g, '').toUpperCase(),
       bill.po_no || '',
       bill.vehicle_no || '',
-      bill.bilty_no || '',
+      bill.bilty_no || 'BILTY NAHI HAI',
       bill.consignor_label || '',
       bill.consignee_label || '',
       Number(bill.taxable_amount) || 0,
@@ -92,6 +109,9 @@ function buildWorkbook(bills, XLSX) {
   for (let row = 2; row <= lastDataRow; row += 1) {
     worksheet[`B${row}`].z = 'dd-mm-yyyy'
     worksheet[`C${row}`].s = { font: { bold: true } }
+    if (!String(bills[row - 2].bilty_no || '').trim()) {
+      worksheet[`I${row}`].s = { fill: { patternType: 'solid', fgColor: { rgb: 'FFF2CC' } }, font: { bold: true, color: { rgb: '9A6700' } } }
+    }
     for (const column of ['L', 'M', 'N', 'O']) worksheet[`${column}${row}`].z = '#,##,##0.00'
     for (const column of ['E', 'F', 'G', 'I', 'J', 'K']) {
       const cell = worksheet[`${column}${row}`]
@@ -147,18 +167,23 @@ export default function CaBills() {
   const [searchParams, setSearchParams] = useSearchParams()
   const [month, setMonth] = useState(searchParams.get('month') || currentPreviousMonth)
   const [preview, setPreview] = useState(null)
+  const [offset, setOffset] = useState(0)
   const [loading, setLoading] = useState(false)
   const [generating, setGenerating] = useState(false)
   const [downloadingLatest, setDownloadingLatest] = useState(false)
   const [error, setError] = useState('')
   const [generationMessage, setGenerationMessage] = useState('')
 
-  const loadPreview = useCallback(async () => {
+  const loadPreview = useCallback(async (pageOffset = 0, append = false) => {
     setLoading(true)
     setError('')
     try {
-      const response = await api.get(`/ca-sheets/${month}`)
-      setPreview(response.data)
+      const data = await fetchCaPreview(month, pageOffset)
+      setPreview(current => {
+        if (!append || !current) return data
+        const existingIds = new Set(current.bills.map(bill => String(bill.id)))
+        return { ...data, bills: [...current.bills, ...data.bills.filter(bill => !existingIds.has(String(bill.id)))] }
+      })
     } catch (requestError) {
       console.error('Unable to load the CA sheet preview:', requestError)
       setError(requestError.response?.data?.error || 'CA sheet preview load nahi ho paya.')
@@ -170,8 +195,8 @@ export default function CaBills() {
 
   useEffect(() => {
     setSearchParams({ month }, { replace: true })
-    loadPreview()
-  }, [loadPreview, month, setSearchParams])
+    loadPreview(offset, offset > 0)
+  }, [loadPreview, month, offset, setSearchParams])
 
   const monthLabel = useMemo(() => {
     const date = new Date(`${month}-01T00:00:00`)
@@ -180,7 +205,7 @@ export default function CaBills() {
 
   const generateSheet = async () => {
     if (!preview?.can_generate || generating) return
-    if (!window.confirm(`${monthLabel} ki ${preview.bills.length} bills ki CA sheet Final / Generate karein?`)) return
+    if (!window.confirm(`${monthLabel} ki ${preview.total_bills} bills ki CA sheet Final / Generate karein?`)) return
     setGenerating(true)
     setError('')
     setGenerationMessage('')
@@ -192,8 +217,10 @@ export default function CaBills() {
       if (!Array.isArray(bills) || !bills.length) throw new Error('Server ne generated bills nahi bheje.')
       const workbook = buildWorkbook(bills, XLSX)
       downloadWorkbook(workbook, `BTC_Bills_for_CA_${month}.xlsx`, XLSX, zip)
+      clearCaPreviewCache(month)
       setGenerationMessage(`${bills.length} bills generate karke CA Sheet me lock kar diye gaye.`)
-      await loadPreview()
+      setOffset(0)
+      await loadPreview(0)
     } catch (requestError) {
       console.error('CA sheet generation failed:', requestError)
       const responseIssues = requestError.response?.data?.issues
@@ -244,12 +271,18 @@ export default function CaBills() {
               aria-label="CA sheet month"
               type="month"
               value={month}
-              onChange={event => { if (event.target.value) setMonth(event.target.value) }}
+              onChange={event => {
+                if (event.target.value) {
+                  setPreview(null)
+                  setOffset(0)
+                  setMonth(event.target.value)
+                }
+              }}
               className="mt-1 block rounded-lg border border-slate-300 px-3 py-2"
             />
           </label>
           <div className="text-sm text-slate-600">
-            {preview && <span>{preview.start_date} se {preview.end_date} tak · {preview.exported_count} bill pehle bheje gaye</span>}
+            {preview && <span>{preview.start_date} se {preview.end_date} tak · {preview.exported_count} bill pehle bheje gaye · {preview.total_bills} naye bill</span>}
             {preview?.generated_count > 0 && <span className="ml-2 font-semibold text-emerald-700">Pichhli sheet: {preview.generated_count} baar generate hui</span>}
           </div>
         </section>
@@ -288,10 +321,11 @@ export default function CaBills() {
                 disabled={loading || generating || !preview?.can_generate}
                 className="rounded-lg bg-emerald-700 px-5 py-2.5 text-sm font-bold text-white hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-50"
               >
-                {generating ? 'Sheet bana rahe hain…' : 'Final / Generate Excel'}
+                {generating ? 'Sheet ban rahi hai…' : 'Final / Generate Excel'}
               </button>
             </div>
           </div>
+          {generating && <p role="status" className="border-b border-emerald-100 bg-emerald-50 px-5 py-3 text-sm font-semibold text-emerald-800">Sheet ban rahi hai…</p>}
           {loading ? <p className="p-8 text-center text-slate-500">Bills check ho rahe hain…</p> : !preview?.bills?.length ? (
             <p className="p-8 text-center text-slate-500">Is mahine koi naya bill nahi hai.</p>
           ) : (
@@ -306,14 +340,21 @@ export default function CaBills() {
                       <td className="whitespace-nowrap px-4 py-3">{String(bill.bill_date || '').slice(0, 10).split('-').reverse().join('-')}</td>
                       <td className="whitespace-nowrap px-4 py-3 font-bold">{bill.bill_no || '—'}</td>
                       <td className="px-4 py-3">{bill.branch || '—'}</td>
-                      <td className="px-4 py-3">{bill.party_name || '—'}</td>
+                      <td className="px-4 py-3">{String(bill.party_name || '').toUpperCase() || '—'}</td>
                       <td className="whitespace-nowrap px-4 py-3">{bill.party_gst || '—'}</td>
                       <td className="whitespace-nowrap px-4 py-3">{bill.vehicle_no || '—'}</td>
-                      <td className="px-4 py-3">{bill.bilty_no || '—'}</td>
+                      <td className={`px-4 py-3 ${String(bill.bilty_no || '').trim() ? '' : 'bg-yellow-100 font-bold text-amber-900'}`}>{String(bill.bilty_no || '').trim() || 'BILTY NAHI HAI'}</td>
                     </tr>
                   ))}
                 </tbody>
               </table>
+            </div>
+          )}
+          {!loading && preview?.has_more && (
+            <div className="border-t border-slate-100 p-4 text-center">
+              <button type="button" onClick={() => setOffset(current => current + 50)} disabled={loading} className="rounded-lg border border-slate-300 px-5 py-2 text-sm font-semibold text-slate-700 disabled:opacity-50">
+                {loading ? 'Loading…' : 'Agale 50 bills dekhein'}
+              </button>
             </div>
           )}
         </section>
