@@ -312,7 +312,7 @@ export default function CaBills() {
         .filter(bill => !wasExportedLocally(bill, localExportTokens))
         .map(bill => applyManualOverrides(bill, overrides))
       const issues = (response.issues || []).flatMap(issue => {
-        if (issue.message === 'Ye Bill pehle se add hai') return []
+        if (issue.field === 'Bill No.') return []
         if (localExportTokens.has(normalizeBillNo(issue.bill_no)) || localExportTokens.has(`ID:${issue.bill_id}`)) return []
         const saved = overrides[String(issue.bill_id)] || {}
         if (issue.field === 'Bilty No. (LR No.)' && saved.bilty_no) return []
