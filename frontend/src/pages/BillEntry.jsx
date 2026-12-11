@@ -5,7 +5,7 @@ import { jsPDF } from 'jspdf'
 import { autoTable } from 'jspdf-autotable'
 import toast from 'react-hot-toast'
 import { formatDate, formatDateForInput } from '../utils/dateFormatter'
-import { getLocalDocumentNumber, isDatabaseUnavailable, saveLocalDraft } from '../utils/offlineDrafts'
+import { isDatabaseUnavailable, saveLocalDraft } from '../utils/offlineDrafts'
 
 function billYearLabel(dateValue) {
   const d = dateValue ? new Date(dateValue) : new Date()
@@ -17,11 +17,6 @@ function formatBillNoWithYear(billNo, dateValue) {
   if (!billNo) return billNo
   const serial = String(billNo).match(/(\d+)\s*$/)?.[1] || String(billNo)
   return `BTC/${billYearLabel(dateValue)}/${serial}`
-}
-function extractSerial(billNo) {
-  if (!billNo) return 0
-  const m = String(billNo).match(/(\d+)\s*$/)
-  return m ? parseInt(m[1], 10) : 0
 }
 function normalizeBranchKey(v) {
   return String(v || '').trim().toLowerCase().replace(/[^a-z0-9]/g, '')
@@ -65,17 +60,6 @@ function isBillForThisBranch(b, branchKeys, strictBranchMode) {
   if (!fields.length) return false
   return fields.some((f) => branchKeys.some((k) => f === k || f.includes(k) || k.includes(f)))
 }
-function getMaxSerialFromList(list, branchKeys) {
-  let max = 0
-  ;(list || []).forEach((b) => {
-    const bNo = b.bill_no || b.invNo || b.invoice_no || b.bill_number || ''
-    if (!bNo) return
-    if (!isBillForThisBranch(b, branchKeys, true)) return
-    const s = extractSerial(bNo)
-    if (s > max) max = s
-  })
-  return max
-}
 function parseBillListResponse(res) {
   const d = res?.data
   if (Array.isArray(d)) return d
@@ -91,8 +75,6 @@ function unwrapBill(res) {
   if (d.bill && typeof d.bill === 'object') return d.bill
   return d
 }
-const getLocalBillNumber = () => getLocalDocumentNumber('bill', `BTC/${billYearLabel(new Date())}/`)
-
 export default function BillEntry({ branchMode = false, branchCode: branchCodeProp }) {
   const navigate = useNavigate()
   const location = useLocation()
@@ -159,54 +141,18 @@ export default function BillEntry({ branchMode = false, branchCode: branchCodePr
   const fetchNextBillNo = async (branch = (branchMode ? branchCode : selectedBranchCode)) => {
     const requestId = ++billNumberRequest.current
     if (!branch) return
-    if (branchMode) {
-      const branchSession = getBranchSession()
-      const branchKeys = getBranchKeys(branch, branchSession)
-      const branchId = branchSession?.branch?.id
-      try {
-        const [seriesRes, billsFilteredRes] = await Promise.allSettled([
-          documentSeriesAPI.getNextNumber('bill', branch),
-          api.get('/bills', { params: { branch, branch_code: branch, branch_id: branchId, limit: 1000 } }),
-        ])
-        if (requestId !== billNumberRequest.current) return
-        let seriesNext = 0
-        if (seriesRes.status === 'fulfilled') {
-          const d = seriesRes.value?.data || {}
-          const raw = d.bill_no || d.number || d.next_number || d.nextNumber || d.next_bill_no || ''
-          const lastRaw = d.last_used || d.lastUsed || d.last_number || ''
-          if (raw) seriesNext = extractSerial(raw)
-          else if (lastRaw) seriesNext = extractSerial(lastRaw) + 1
-        }
-        let listMax = 0
-        let filteredList = []
-        if (billsFilteredRes.status === 'fulfilled') {
-          const rawList = parseBillListResponse(billsFilteredRes.value)
-          filteredList = rawList.filter((b) => isBillForThisBranch(b, branchKeys, true))
-          listMax = getMaxSerialFromList(filteredList, branchKeys)
-        }
-        const historyMax = getMaxSerialFromList(historyList, branchKeys)
-        const nextSerial = Math.max(seriesNext, listMax + 1, historyMax + 1, 1)
-        const yearLabel = billYearLabel(new Date())
-        setBillData(prev => ({ ...prev, invNo: `BTC/${yearLabel}/${nextSerial}` }))
-        if (filteredList.length) setHistoryList(filteredList.map(bill => ({ id: bill.id, ...mapBillToForm(bill), date: bill.bill_date })))
-        return
-      } catch (error) {
-        if (requestId !== billNumberRequest.current) return
-        const historyMax = getMaxSerialFromList(historyList, getBranchKeys(branch, getBranchSession()))
-        const yearLabel = billYearLabel(new Date())
-        setBillData(prev => ({ ...prev, invNo: `BTC/${yearLabel}/${historyMax + 1}` }))
-        return
-      }
-    }
     try {
       const response = await documentSeriesAPI.getNextNumber('bill', branch)
-      const nextSerial = response.data?.bill_no || response.data?.number
-      if (!nextSerial) throw new Error('The server returned an invalid bill number.')
+      const nextNumber = response.data?.bill_no || response.data?.number
+      if (response.data?.fallback || !/^BTC\/\d{2}-\d{2}\/\d+$/i.test(nextNumber || '')) {
+        throw new Error('The server did not reserve a valid Bill number.')
+      }
       if (requestId !== billNumberRequest.current) return
-      setBillData(prev => ({ ...prev, invNo: formatBillNoWithYear(nextSerial, prev.billDate || new Date()) }))
+      setBillData(prev => ({ ...prev, invNo: nextNumber }))
     } catch (error) {
       if (requestId !== billNumberRequest.current) return
-      setBillData(prev => ({ ...prev, invNo: getLocalBillNumber() }))
+      setBillData(prev => ({ ...prev, invNo: '' }))
+      toast.error(error.response?.data?.error || error.message || 'Unable to reserve the next Bill number.')
     }
   }
 

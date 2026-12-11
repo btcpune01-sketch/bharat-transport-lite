@@ -371,6 +371,18 @@ async function runMigrations() {
     )
   `);
   await pool.query(`
+    CREATE TABLE IF NOT EXISTS bill_number_reservations (
+      bill_no TEXT PRIMARY KEY,
+      branch_id INTEGER NOT NULL REFERENCES branches(id) ON DELETE RESTRICT,
+      serial_number BIGINT NOT NULL CHECK (serial_number > 0),
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `);
+  await pool.query(`
+    CREATE INDEX IF NOT EXISTS bill_number_reservations_branch_serial_idx
+      ON bill_number_reservations (branch_id, serial_number)
+  `);
+  await pool.query(`
     DO $$
     DECLARE
       item RECORD;
@@ -959,6 +971,13 @@ async function runMigrations() {
 function sendLocalStorageModeResponse(req, res) {
   console.warn('DB missing - returning empty for:', req.path);
 
+  if (
+    req.path === '/api/document-series/next-number' ||
+    req.path === '/api/bills/next-number' ||
+    req.path === '/api/next-bill'
+  ) {
+    return res.status(503).json({ error: 'A Bill number cannot be reserved while the database is unavailable.' });
+  }
   if (req.path === '/api/consignments/next-number') {
     return res.json({ lr_no: '', fallback: true, branch_required: true });
   }
@@ -2271,6 +2290,133 @@ async function getBranchDocumentNumber(db, branchId, seriesType) {
   };
 }
 
+function currentFinancialYearLabel(date = new Date()) {
+  const dateParts = new Intl.DateTimeFormat('en-IN', {
+    timeZone: 'Asia/Kolkata',
+    year: 'numeric',
+    month: 'numeric'
+  }).formatToParts(date);
+  const year = Number(dateParts.find(part => part.type === 'year')?.value);
+  const month = Number(dateParts.find(part => part.type === 'month')?.value);
+  const financialYearStart = month >= 4 ? year : year - 1;
+  return `${String(financialYearStart % 100).padStart(2, '0')}-${String((financialYearStart + 1) % 100).padStart(2, '0')}`;
+}
+
+async function lockBillNumberAllocation(client, branchId) {
+  await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', ['bill-number-allocation']);
+  await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`document-series:${branchId}:bill`]);
+}
+
+async function allocateNextBillNumber(client, branchId) {
+  const yearLabel = currentFinancialYearLabel();
+  const numberPattern = `^BTC/${yearLabel}/([0-9]+)$`;
+  const numberRegex = `^BTC/${yearLabel}/[0-9]+$`;
+  const branchResult = await client.query('SELECT branch_code FROM branches WHERE id = $1', [branchId]);
+  const branchCodes = branchCodeAliases(branchResult.rows[0]?.branch_code);
+  const activeSeriesResult = await client.query(
+    `SELECT id, start_number
+     FROM document_series
+     WHERE branch_id = $1 AND series_type = 'bill' AND is_active = TRUE
+     ORDER BY id DESC LIMIT 1
+     FOR UPDATE`,
+    [branchId]
+  );
+  const activeSeries = activeSeriesResult.rows[0];
+  const [counterResult, branchBillsResult, branchReservationsResult, allBillsResult, allReservationsResult] = await Promise.all([
+    client.query(
+      `SELECT COALESCE(MAX(last_used_number), 0) AS last_used
+       FROM document_series WHERE branch_id = $1 AND series_type = 'bill'`,
+      [branchId]
+    ),
+    client.query(
+      `SELECT (regexp_match(UPPER(TRIM(bill_no)), $3))[1] AS serial
+       FROM bill_book
+       WHERE UPPER(TRIM(bill_no)) ~ $4
+         AND (branch_id = $1 OR (
+           branch_id IS NULL
+           AND UPPER(TRIM(COALESCE(branch_code, ''))) = ANY($2::TEXT[])
+         ))`,
+      [branchId, branchCodes, numberPattern, numberRegex]
+    ),
+    client.query(
+      `SELECT serial_number AS serial FROM bill_number_reservations
+       WHERE branch_id = $1 AND UPPER(bill_no) ~ $2`,
+      [branchId, numberRegex]
+    ),
+    client.query(
+      `SELECT (regexp_match(UPPER(TRIM(bill_no)), $1))[1] AS serial
+       FROM bill_book WHERE UPPER(TRIM(bill_no)) ~ $2`,
+      [numberPattern, numberRegex]
+    ),
+    client.query(
+      `SELECT serial_number AS serial FROM bill_number_reservations
+       WHERE UPPER(bill_no) ~ $1`,
+      [numberRegex]
+    )
+  ]);
+  const serials = results => results.rows.map(row => BigInt(row.serial || 0));
+  const branchSerials = [
+    BigInt(counterResult.rows[0]?.last_used || 0),
+    ...serials(branchBillsResult),
+    ...serials(branchReservationsResult)
+  ];
+  const lastBranchSerial = branchSerials.reduce((max, serial) => serial > max ? serial : max, 0n);
+  const configuredStart = BigInt(activeSeries?.start_number || 1);
+  let nextSerial = lastBranchSerial + 1n > configuredStart ? lastBranchSerial + 1n : configuredStart;
+  const occupiedSerials = new Set([
+    ...serials(allBillsResult),
+    ...serials(allReservationsResult)
+  ].map(String));
+  while (occupiedSerials.has(String(nextSerial))) nextSerial++;
+
+  const billNo = `BTC/${yearLabel}/${nextSerial}`;
+  await client.query(
+    `INSERT INTO bill_number_reservations (bill_no, branch_id, serial_number)
+     VALUES ($1, $2, $3)`,
+    [billNo.toUpperCase(), branchId, nextSerial.toString()]
+  );
+  if (activeSeries) {
+    await client.query(
+      `UPDATE document_series
+       SET prefix = $1, digit_width = 1, last_used_number = GREATEST(last_used_number, $2)
+       WHERE id = $3`,
+      [`BTC/${yearLabel}/`, nextSerial.toString(), activeSeries.id]
+    );
+  } else {
+    await client.query(
+      `INSERT INTO document_series
+         (branch_id, series_type, prefix, start_number, end_number, digit_width, last_used_number, created_by)
+       VALUES ($1, 'bill', $2, 1, 999999999, 1, $3, 'automatic')`,
+      [branchId, `BTC/${yearLabel}/`, nextSerial.toString()]
+    );
+  }
+  return {
+    number: billNo,
+    bill_no: billNo,
+    branch_id: branchId,
+    prefix: `BTC/${yearLabel}/`,
+    serial_number: nextSerial.toString()
+  };
+}
+
+async function reserveNextBillNumber(db, branchId) {
+  const client = await db.connect();
+  try {
+    await client.query('BEGIN');
+    await lockBillNumberAllocation(client, branchId);
+    const number = await allocateNextBillNumber(client, branchId);
+    await client.query('COMMIT');
+    return number;
+  } catch (error) {
+    await client.query('ROLLBACK').catch(rollbackError =>
+      console.error('Bill number reservation rollback failed:', rollbackError.message)
+    );
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
 async function recordDocumentSeriesUsage(client, branchId, seriesType, documentNumber) {
   if (!branchId || !documentNumber) return;
   await updateDocumentSeriesUsage(client, branchId, seriesType, documentNumber);
@@ -2427,7 +2573,9 @@ app.get('/api/document-series/next-number', authMiddleware, async (req, res) => 
       });
     }
     const [next, branchResult] = await Promise.all([
-      getBranchDocumentNumber(pool, branchId, seriesType),
+      seriesType === 'bill'
+        ? reserveNextBillNumber(pool, branchId)
+        : getBranchDocumentNumber(pool, branchId, seriesType),
       pool.query('SELECT branch_name, branch_code FROM branches WHERE id = $1', [branchId])
     ]);
     const branch = branchResult.rows[0] || {};
@@ -3947,9 +4095,28 @@ app.post('/api/bills', authMiddleware, validateBill, checkBillValidation, async 
     bill.created_by = req.user.username;
     if (typeof bill.bill_no === 'string') bill.bill_no = bill.bill_no.trim();
     await client.query('BEGIN');
-    await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`document-series:${bill.branch_id}:bill`]);
-    if (!bill.bill_no) {
-      bill.bill_no = (await getBranchDocumentNumber(client, bill.branch_id, 'bill')).number;
+    await lockBillNumberAllocation(client, bill.branch_id);
+    const requestedBillNo = String(bill.bill_no || '').trim();
+    if (requestedBillNo) {
+      const [reservationResult, existingBillResult] = await Promise.all([
+        client.query(
+          `SELECT bill_no, branch_id FROM bill_number_reservations
+           WHERE bill_no = $1`,
+          [requestedBillNo.toUpperCase()]
+        ),
+        client.query(
+          `SELECT 1 FROM bill_book WHERE UPPER(TRIM(bill_no)) = UPPER($1) LIMIT 1`,
+          [requestedBillNo]
+        )
+      ]);
+      const reservation = reservationResult.rows[0];
+      if (reservation && Number(reservation.branch_id) === Number(bill.branch_id) && !existingBillResult.rowCount) {
+        bill.bill_no = reservation.bill_no;
+      } else {
+        bill.bill_no = (await allocateNextBillNumber(client, bill.branch_id)).number;
+      }
+    } else {
+      bill.bill_no = (await allocateNextBillNumber(client, bill.branch_id)).number;
     }
     bill.bilty_id = null;
     if (items.length === 1 && items[0].lr_no && items[0].invoice_no) {
@@ -5441,7 +5608,7 @@ app.get('/api/backup/export', authMiddleware, async (req, res) => {
     if (req.user.role !== 'admin') return res.status(403).json({ error: 'Only admin can backup data' });
     console.log('📦 Starting full database backup...');
     await ensureBranchPaymentsSchema();
-    const tables = ['branches', 'users', 'parties', 'customers', 'drivers', 'vehicles', 'freight_rates', 'materials', 'routes', 'consignments', 'bill_book', 'document_series', 'bill_items', 'ca_bill_manual_overrides', 'bill_clear_entries', 'money_receipts', 'party_ledger', 'expenses', 'claims', 'commissions', 'audit_logs', 'gate_passes', 'gadi_challans', 'trips', 'rate_contracts', 'manifests', 'manifest_items', 'pod_records', 'branch_payments', 'branch_ledger'];
+    const tables = ['branches', 'users', 'parties', 'customers', 'drivers', 'vehicles', 'freight_rates', 'materials', 'routes', 'consignments', 'bill_book', 'document_series', 'bill_number_reservations', 'bill_items', 'ca_bill_manual_overrides', 'bill_clear_entries', 'money_receipts', 'party_ledger', 'expenses', 'claims', 'commissions', 'audit_logs', 'gate_passes', 'gadi_challans', 'trips', 'rate_contracts', 'manifests', 'manifest_items', 'pod_records', 'branch_payments', 'branch_ledger'];
     const backupData = { backup_date: new Date().toISOString(), software_version: '6.0', taken_by: req.user.username, data: {} };
     for (const table of tables) {
       try {
@@ -5466,7 +5633,7 @@ app.post('/api/backup/import', authMiddleware, async (req, res) => {
     if (req.user.role !== 'admin') return res.status(403).json({ error: 'Only admin can restore data' });
     const backupData = req.body.data;
     await ensureBranchPaymentsSchema();
-    const backupTables = ['branches', 'users', 'parties', 'customers', 'drivers', 'vehicles', 'freight_rates', 'materials', 'routes', 'consignments', 'bill_book', 'document_series', 'bill_items', 'bill_clear_entries', 'money_receipts', 'party_ledger', 'expenses', 'claims', 'commissions', 'audit_logs', 'gate_passes', 'gadi_challans', 'trips', 'rate_contracts', 'manifests', 'manifest_items', 'pod_records', 'branch_payments', 'branch_ledger'];
+    const backupTables = ['branches', 'users', 'parties', 'customers', 'drivers', 'vehicles', 'freight_rates', 'materials', 'routes', 'consignments', 'bill_book', 'document_series', 'bill_number_reservations', 'bill_items', 'bill_clear_entries', 'money_receipts', 'party_ledger', 'expenses', 'claims', 'commissions', 'audit_logs', 'gate_passes', 'gadi_challans', 'trips', 'rate_contracts', 'manifests', 'manifest_items', 'pod_records', 'branch_payments', 'branch_ledger'];
     if (!backupData || !backupData.data || typeof backupData.data !== 'object' || Array.isArray(backupData.data)) {
       return res.status(400).json({ error: 'Invalid backup file format' });
     }
@@ -5584,12 +5751,12 @@ app.get('/api/bills/next-number', authMiddleware, async (req, res) => {
   try {
     const branchId = await resolveRequestBranchId(req, res);
     if (branchId === undefined) return;
-    if (!branchId) return res.json({ bill_no: 'BTC/BILL/00001', fallback: true, branch_required: true });
-    const next = await getBranchDocumentNumber(pool, branchId, 'bill');
+    if (!branchId) return res.status(400).json({ error: 'Select a branch before reserving a Bill number.' });
+    const next = await reserveNextBillNumber(pool, branchId);
     res.json({ ...next, bill_no: next.number });
   } catch (err) {
-    console.error('Bill number query failed; returning the first serial as a fallback:', err.message);
-    res.json({ bill_no: 'BTC/BILL/00001', fallback: true });
+    console.error('Bill number reservation failed:', err.message);
+    res.status(503).json({ error: 'Unable to reserve the next Bill number.' });
   }
 });
 
@@ -5597,12 +5764,12 @@ app.get('/api/next-bill', authMiddleware, async (req, res) => {
   try {
     const branchId = await resolveRequestBranchId(req, res);
     if (branchId === undefined) return;
-    if (!branchId) return res.json({ bill_no: 'BTC/BILL/00001', fallback: true, branch_required: true });
-    const next = await getBranchDocumentNumber(pool, branchId, 'bill');
+    if (!branchId) return res.status(400).json({ error: 'Select a branch before reserving a Bill number.' });
+    const next = await reserveNextBillNumber(pool, branchId);
     res.json({ ...next, bill_no: next.number });
   } catch (error) {
-    console.error('Bill number query failed; returning the first serial:', error.message);
-    res.json({ bill_no: 'BTC/BILL/00001', fallback: true });
+    console.error('Bill number reservation failed:', error.message);
+    res.status(503).json({ error: 'Unable to reserve the next Bill number.' });
   }
 });
 
