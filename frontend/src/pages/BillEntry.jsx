@@ -98,6 +98,8 @@ export default function BillEntry({ branchMode = false, branchCode: branchCodePr
   const backupInputRef = useRef(null)
   const billNumberRequest = useRef(0)
   const [branches, setBranches] = useState([])
+  const [branchesLoading, setBranchesLoading] = useState(false)
+  const [branchesError, setBranchesError] = useState('')
   const [selectedBranchCode, setSelectedBranchCode] = useState('')
   const [editingBillId, setEditingBillId] = useState(null)
   const [editingBillNo, setEditingBillNo] = useState('')
@@ -122,11 +124,30 @@ export default function BillEntry({ branchMode = false, branchCode: branchCodePr
 
   useEffect(() => {
     if (branchMode) return
-    api.get('/branches').then(response => {
+    let active = true
+    setBranchesLoading(true)
+    setBranchesError('')
+    api.get('/branches/public').then(response => {
       const branchList = response.data?.data
       if (!Array.isArray(branchList)) throw new Error('The server returned an invalid branch list.')
-      setBranches(branchList)
-    }).catch(error => console.error('Unable to load branches for Bill entry:', error))
+      const availableBranches = branchList.filter(branch =>
+        branch &&
+        typeof branch.branch_code === 'string' && branch.branch_code.trim() &&
+        typeof (branch.branch_name || branch.city) === 'string'
+      )
+      if (!availableBranches.length) throw new Error('No active branches are available.')
+      if (active) setBranches(availableBranches)
+    }).catch(error => {
+      console.error('Unable to load branches for Bill entry:', error)
+      if (active) {
+        setBranches([])
+        setBranchesError(error.response?.data?.error || error.message || 'Unable to load branches.')
+        toast.error(error.response?.data?.error || 'Unable to load branches for Bill entry.')
+      }
+    }).finally(() => {
+      if (active) setBranchesLoading(false)
+    })
+    return () => { active = false }
   }, [branchMode])
 
   useEffect(() => {
@@ -586,7 +607,7 @@ export default function BillEntry({ branchMode = false, branchCode: branchCodePr
       </section>
       <div className="no-print">
         <div style={{color:'white', fontSize:'12px', fontWeight:'bold', marginRight:'10px'}}>BTC MANAGER</div>
-        {branchMode ? <span className="text-sm font-bold text-white">{`Branch: ${branchCode}`}</span> : <label className="flex items-center gap-2 text-sm font-bold text-white">Branch<select value={selectedBranchCode} onChange={(event) => setSelectedBranchCode(event.target.value)} required className="rounded px-2 py-1 text-slate-900"><option value="">Select branch</option>{branches.map(branch => <option key={branch.id} value={branch.branch_code}>{branch.branch_code} - {branch.branch_name}</option>)}</select></label>}
+        {branchMode ? <span className="text-sm font-bold text-white">{`Branch: ${branchCode}`}</span> : <label className="flex items-center gap-2 text-sm font-bold text-white">Branch<select value={selectedBranchCode} onChange={(event) => setSelectedBranchCode(event.target.value)} required className="rounded px-2 py-1 text-slate-900"><option value="">{branchesLoading ? 'Loading branches...' : branchesError ? 'Branch list unavailable' : 'Select branch'}</option>{branches.map(branch => <option key={branch.id || branch.branch_code} value={branch.branch_code}>{branch.branch_code} - {branch.branch_name || branch.city}</option>)}</select></label>}
         {loading && <span style={{color:'yellow', fontWeight:'bold'}}>Loading...</span>}
         <button className="btn" style={{background:'#2e7d32'}} onClick={addRow}>+ Row</button>
         <button className="btn" style={{background:'#4caf50'}} onClick={newBill}>New Bill</button>
